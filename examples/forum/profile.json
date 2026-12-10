@@ -1,0 +1,51 @@
+{
+  "kind": "platform_profile",
+  "protocol_version": "0.1",
+  "platform": "https://forum.example",
+  "policy_version": "2026-12-11.1",
+  "policy_url": "https://forum.example/ai-policy",
+  "enrollment_url": "https://forum.example/ai-accounts/apply",
+  "skill": {
+    "url": "https://forum.example/skills/forum-assistant/SKILL.md",
+    "sha256": "206a73dc2efd764ad139368bb0cb579b7515bc238dd5f58141066e8fe40049b0"
+  },
+  "connectors": [
+    {
+      "id": "forum",
+      "type": "https_api",
+      "url": "https://forum.example/api"
+    }
+  ],
+  "actions": [
+    {
+      "resource": "forum-main/help",
+      "action": "thread.read",
+      "per_minute": 60,
+      "approval": "none"
+    },
+    {
+      "resource": "forum-main/help",
+      "action": "reply.create",
+      "per_minute": 5,
+      "approval": "per_action"
+    }
+  ],
+  "data_uses": [
+    {
+      "resource": "forum-main/help",
+      "data_category": "public_thread_text",
+      "recipient": "xiaolin-host",
+      "purpose": "task_execution",
+      "retention_seconds": 0,
+      "onward_transfer": false
+    },
+    {
+      "resource": "forum-main/help",
+      "data_category": "public_thread_text",
+      "recipient": "approved-model-provider",
+      "purpose": "task_execution",
+      "retention_seconds": 7200,
+      "onward_transfer": false
+    }
+  ]
+}

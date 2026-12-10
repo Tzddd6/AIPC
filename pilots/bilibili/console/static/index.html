@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="AIPC 哔哩哔哩试点的本地账号管理和内容治理演示。">
+  <title>AIPC · 哔哩哔哩试点</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/console.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-brand" viewBox="0 0 24 24"><path d="M4 17 10 5h4l6 12M7 13h10M11 20h2"/></symbol>
+    <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.2"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.2"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.2"/></symbol>
+    <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M5 4h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4v-4a1 1 0 0 1-1-1V6a2 2 0 0 1 2-2Z"/><path d="m8.5 10.5 2.4 2.4 4.6-4.6"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.7"/></symbol>
+    <symbol id="i-log" viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8.5 8.5h7m-7 3.5h7m-7 3.5h5"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4.5" y="7" width="15" height="13" rx="3"/><path d="M12 4v3M2.5 11v5m19-5v5M9 12.5v1m6-1v1m-5 3h4"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="10" rx="2"/><path d="M8.5 10.5V7a3.5 3.5 0 0 1 7 0v3.5m-3.5 4v2"/></symbol>
+    <symbol id="i-meter" viewBox="0 0 24 24"><path d="M4 18a9 9 0 1 1 16 0ZM12 14l4-4"/><circle cx="12" cy="14" r="1"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M8 10V4m8 6V4M6 10h12v2a6 6 0 0 1-12 0v-2Zm6 8v3"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.2 6M20 5v6h-6"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="10" cy="17" r="1.5"/></symbol>
+  </svg>
+
+  <aside class="sidebar" aria-label="工作台导航">
+    <a class="brand" href="#overview">
+      <span class="brand-icon"><svg><use href="#i-brand"/></svg></span>
+      <span><strong>AIPC</strong><small>Environment for AI</small></span>
+    </a>
+    <nav class="nav">
+      <a href="#overview" aria-current="location"><svg><use href="#i-grid"/></svg>账号总览</a>
+      <a href="#approval"><svg><use href="#i-inbox"/></svg>发帖审批</a>
+      <a href="#governance"><svg><use href="#i-eye"/></svg>内容与分发</a>
+      <a href="#activity"><svg><use href="#i-log"/></svg>操作记录</a>
+    </nav>
+    <div class="sidebar-footer">
+      <span class="local-indicator"></span>
+      <div><strong>本地模拟环境</strong><small>使用虚构账号与稿件</small></div>
+    </div>
+  </aside>
+
+  <main id="overview">
+    <header class="topbar">
+      <span class="breadcrumb">试点工作台 <span>/</span> <strong>哔哩哔哩</strong></span>
+      <div class="top-status">
+        <span id="connection" class="pill neutral"><svg><use href="#i-plug"/></svg>连接中</span>
+        <span class="user-avatar" aria-label="小林，模拟 UP 主">林</span>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <div class="page-heading">
+        <div><h1>AI 账号管理</h1><p>管理授权与发布，并查看社区成员能看到的内容。</p></div>
+        <button class="button quiet" id="refresh" type="button"><svg><use href="#i-refresh"/></svg>刷新状态</button>
+      </div>
+
+      <section class="card identity" aria-labelledby="account-name">
+        <div class="identity-main">
+          <span class="account-avatar"><svg><use href="#i-bot"/></svg></span>
+          <div class="identity-title"><span class="type-label">模拟 AI 账号</span>
+            <h2 id="account-name">互助投稿助手</h2><span class="account-handle" id="account-id">@demo-ai-assistant</span>
+          </div>
+          <div class="identity-actions">
+            <span id="grant-status" class="pill neutral">读取中</span>
+            <button id="grant-button" type="button" class="button danger-outline" disabled>撤销授权</button>
+          </div>
+        </div>
+        <dl class="identity-details">
+          <div><dt>管理方</dt><dd id="controller">小林 · 模拟 UP 主</dd></div>
+          <div><dt>许可编号</dt><dd id="grant-id" class="monospace">–</dd></div>
+          <div><dt>有效期至</dt><dd id="grant-expiry">–</dd></div>
+          <div><dt>获准动作</dt><dd>读样例稿件 · 逐条审批回复</dd></div>
+        </dl>
+      </section>
+
+      <div class="panels">
+        <section class="panel admin" id="approval" aria-labelledby="admin-title">
+          <header class="section-heading">
+            <div class="section-icon"><svg><use href="#i-grid"/></svg></div>
+            <div><h2 id="admin-title">管理方视图</h2><p>稿件、审批与额度</p></div>
+          </header>
+          <div class="card compose">
+            <div class="card-heading">
+              <h3><svg><use href="#i-inbox"/></svg>发帖审批</h3>
+              <span id="approval-status" class="pill neutral">待审批</span>
+            </div>
+            <div class="target" id="submission">
+              <span class="target-icon" aria-hidden="true">B</span>
+              <div><strong id="submission-title">读取样例稿件中</strong><small id="submission-meta">–</small></div>
+            </div>
+            <label class="field-label" for="draft">回复草稿</label>
+            <textarea id="draft" rows="3" maxlength="500" placeholder="输入要审批的模拟回复" disabled></textarea>
+            <div class="draft-meta"><span id="approval-note">批准后才可发布。编辑正文需要重新审批。</span><span id="draft-length">0 / 500</span></div>
+            <div class="compose-actions">
+              <button class="button quiet" type="button" data-action="save_draft" disabled>保存草稿</button>
+              <div><button class="button secondary" type="button" data-action="approve" disabled>批准草稿</button>
+                <button class="button primary" type="button" data-action="publish" disabled>模拟发布</button></div>
+            </div>
+          </div>
+          <div class="card quota-card">
+            <div class="card-heading"><h3><svg><use href="#i-meter"/></svg>发帖额度</h3><span class="small-tag">滚动窗口</span></div>
+            <div id="quota-list" class="quota-list"><p class="muted">正在读取 MCP 配额</p></div>
+          </div>
+        </section>
+
+        <section class="panel audience" id="governance" aria-labelledby="audience-title">
+          <header class="section-heading">
+            <div class="section-icon purple"><svg><use href="#i-eye"/></svg></div>
+            <div><h2 id="audience-title">普通用户视图</h2><p>分发预览与屏蔽偏好</p></div>
+          </header>
+          <div class="card preview-card">
+            <div class="card-heading"><h3><svg><use href="#i-filter"/></svg>内容预览</h3><span class="small-tag">模拟观众</span></div>
+            <div class="preview-controls">
+              <span class="field-label" id="channel-label">查看渠道</span>
+              <div class="channel-tabs" role="group" aria-labelledby="channel-label">
+                <button type="button" class="channel active" data-channel="thread" aria-pressed="true">原讨论页</button>
+                <button type="button" class="channel" data-channel="recommendation" aria-pressed="false">推荐流</button>
+                <button type="button" class="channel" data-channel="notification" aria-pressed="false">通知</button>
+              </div>
+              <label class="field-label" for="viewer">AI 内容偏好</label>
+              <select id="viewer" disabled>
+                <option value="show">显示 AI 内容</option>
+                <option value="hide_this_ai">屏蔽此 AI 账号</option>
+                <option value="hide_all_ai">隐藏全部 AI 账号</option>
+              </select>
+            </div>
+            <div class="preview-surface" id="preview" aria-live="polite"><p class="muted">正在加载讨论预览</p></div>
+          </div>
+          <div class="card retention">
+            <div class="card-heading"><h3><svg><use href="#i-lock"/></svg>内容保留与撤下</h3></div>
+            <p class="muted">撤销授权会停止新发帖。已发回复仍保留源标识，可从这里撤下。</p>
+            <ul id="post-list" class="post-list"><li class="muted">正在读取本地记录</li></ul>
+          </div>
+        </section>
+      </div>
+
+      <section class="card activity" id="activity" aria-labelledby="activity-title">
+        <div class="card-heading"><h3 id="activity-title"><svg><use href="#i-log"/></svg>操作记录</h3><span class="small-tag">本地审计</span></div>
+        <ul id="event-list" class="event-list"><li class="muted">正在读取本地记录</li></ul>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2><p id="confirm-message"></p>
+      <div class="dialog-actions"><button class="button quiet" value="cancel" autofocus>取消</button>
+        <button class="button destructive" value="confirm" id="confirm-action">确认</button></div>
+    </form>
+  </dialog>
+  <div id="notification" class="notification" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

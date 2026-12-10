@@ -1,0 +1,148 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AIPC v0.1",
+  "oneOf": [
+    { "$ref": "#/$defs/platformProfile" },
+    { "$ref": "#/$defs/permissionGrant" }
+  ],
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "httpsUrl": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https://"
+    },
+    "httpsOrigin": {
+      "type": "string",
+      "format": "uri",
+      "pattern": "^https://[^/@?#\\s]+$"
+    },
+    "utcTime": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "Z$"
+    },
+    "resource": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]{0,63}/[a-z0-9][a-z0-9-]{0,63}$"
+    },
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["resource", "action", "per_minute", "approval"],
+      "properties": {
+        "resource": { "$ref": "#/$defs/resource" },
+        "action": { "enum": ["thread.read", "reply.create"] },
+        "per_minute": { "type": "integer", "minimum": 1 },
+        "approval": { "enum": ["none", "per_action"] }
+      },
+      "if": {
+        "properties": { "action": { "const": "reply.create" } }
+      },
+      "then": {
+        "properties": { "approval": { "const": "per_action" } }
+      },
+      "else": {
+        "properties": { "approval": { "const": "none" } }
+      }
+    },
+    "dataUse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "resource", "data_category", "recipient", "purpose",
+        "retention_seconds", "onward_transfer"
+      ],
+      "properties": {
+        "resource": { "$ref": "#/$defs/resource" },
+        "data_category": { "const": "public_thread_text" },
+        "recipient": { "$ref": "#/$defs/identifier" },
+        "purpose": { "const": "task_execution" },
+        "retention_seconds": { "type": "integer", "minimum": 0 },
+        "onward_transfer": { "const": false }
+      }
+    },
+    "common": {
+      "type": "object",
+      "required": ["kind", "protocol_version", "platform", "policy_version", "actions", "data_uses"],
+      "properties": {
+        "protocol_version": { "const": "0.1" },
+        "platform": { "$ref": "#/$defs/httpsOrigin" },
+        "policy_version": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$"
+        },
+        "actions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/action" }
+        },
+        "data_uses": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/dataUse" }
+        }
+      }
+    },
+    "platformProfile": {
+      "$ref": "#/$defs/common",
+      "unevaluatedProperties": false,
+      "required": ["policy_url", "enrollment_url", "skill", "connectors"],
+      "properties": {
+        "kind": { "const": "platform_profile" },
+        "policy_url": { "$ref": "#/$defs/httpsUrl" },
+        "enrollment_url": { "$ref": "#/$defs/httpsUrl" },
+        "skill": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["url", "sha256"],
+          "properties": {
+            "url": { "$ref": "#/$defs/httpsUrl" },
+            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          }
+        },
+        "connectors": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "type", "url"],
+            "properties": {
+              "id": { "$ref": "#/$defs/identifier" },
+              "type": { "enum": ["https_api", "mcp"] },
+              "url": { "$ref": "#/$defs/httpsUrl" }
+            }
+          }
+        }
+      }
+    },
+    "permissionGrant": {
+      "$ref": "#/$defs/common",
+      "unevaluatedProperties": false,
+      "required": ["grant_id", "account_id", "controller", "operator_id", "status", "issued_at", "expires_at"],
+      "properties": {
+        "kind": { "const": "permission_grant" },
+        "grant_id": { "$ref": "#/$defs/identifier" },
+        "account_id": { "$ref": "#/$defs/identifier" },
+        "controller": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "ref"],
+          "properties": {
+            "type": { "enum": ["person", "organization"] },
+            "ref": { "$ref": "#/$defs/identifier" }
+          }
+        },
+        "operator_id": { "$ref": "#/$defs/identifier" },
+        "status": { "enum": ["active", "paused", "revoked", "expired"] },
+        "issued_at": { "$ref": "#/$defs/utcTime" },
+        "expires_at": { "$ref": "#/$defs/utcTime" }
+      }
+    }
+  }
+}

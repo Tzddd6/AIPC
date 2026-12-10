@@ -1,0 +1,48 @@
+{
+  "kind": "permission_grant",
+  "protocol_version": "0.1",
+  "platform": "https://forum.example",
+  "policy_version": "2026-12-11.1",
+  "grant_id": "grant-help-assistant-01",
+  "account_id": "help-assistant",
+  "controller": {
+    "type": "person",
+    "ref": "controller-01"
+  },
+  "operator_id": "xiaolin-host",
+  "status": "active",
+  "issued_at": "2026-12-11T01:00:00Z",
+  "expires_at": "2026-12-12T01:00:00Z",
+  "actions": [
+    {
+      "resource": "forum-main/help",
+      "action": "thread.read",
+      "per_minute": 30,
+      "approval": "none"
+    },
+    {
+      "resource": "forum-main/help",
+      "action": "reply.create",
+      "per_minute": 3,
+      "approval": "per_action"
+    }
+  ],
+  "data_uses": [
+    {
+      "resource": "forum-main/help",
+      "data_category": "public_thread_text",
+      "recipient": "xiaolin-host",
+      "purpose": "task_execution",
+      "retention_seconds": 0,
+      "onward_transfer": false
+    },
+    {
+      "resource": "forum-main/help",
+      "data_category": "public_thread_text",
+      "recipient": "approved-model-provider",
+      "purpose": "task_execution",
+      "retention_seconds": 3600,
+      "onward_transfer": false
+    }
+  ]
+}

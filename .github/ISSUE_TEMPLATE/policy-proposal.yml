@@ -1,0 +1,25 @@
+name: 准入与内容规则提案
+description: 讨论账号身份、内容保留、配额、分发、屏蔽或数据用途
+title: "[规则] "
+body:
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 场景与受影响的人
+      description: 描述用户、创作者、AI 管理方或平台遇到的问题。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议规则
+      description: 写清适用范围、默认行为、执行方和用户可以怎样改变结果。
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: 验收场景与参考依据
+      description: 给出至少一个允许结果和一个拒绝结果，列出待平台确认的事项。
+    validations:
+      required: true
