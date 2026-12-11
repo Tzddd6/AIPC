@@ -4,6 +4,8 @@
 
 [本地账号管理台](../../console/README.md) · [试点 Skill](skills/bilibili-pilot/SKILL.md) · [本地 MCP 连接器](connector/README.md) · [公开参考与许可证](upstream-references.md)
 
+[开放平台能力映射与缺口清单](docs/openplatform-mapping.md)
+
 ## B 站已经提供什么
 
 | 公开能力与规则 | 与 AIPC 的关系 |

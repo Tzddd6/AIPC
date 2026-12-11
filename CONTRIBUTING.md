@@ -12,7 +12,7 @@ AIPC 由协议、账号管理、连接器和社区规则组成。欢迎开发者
 ## 从讨论到合并
 
 1. **可以直接提 PR**。欢迎新平台连接器、前端交互改进、文档和翻译。新连接器须附 `connector.json` 和通过 `tests.conformance` 的结果。
-2. **核心变更先开 Issue**。改动 `spec/` 的协议或 `aipc_core` 的架构前，请先说明影响、兼容性和验收办法，和维护者确认方向。可使用[准入与内容规则提案](.github/ISSUE_TEMPLATE/policy-proposal.yml)。想先讨论连接器设计时，也可用[平台连接器提案](.github/ISSUE_TEMPLATE/platform-connector.yml)。
+2. **核心变更先开 Issue**。改动 `spec/` 的协议或 `aipc_core` 的架构前，请先说明影响、兼容性和验收办法，和维护者确认方向。[架构与目录约定](docs/ARCHITECTURE.md)标出了当前模块和后续落点。可使用[准入与内容规则提案](.github/ISSUE_TEMPLATE/policy-proposal.yml)。想先讨论连接器设计时，也可用[平台连接器提案](.github/ISSUE_TEMPLATE/platform-connector.yml)。
 3. PR 列出可复现的验证步骤，已有讨论时附 Issue 链接。涉及平台能力的陈述附上官方依据和验证环境，未获平台确认的能力注明“提案”或“待核实”。涉及真实账号或数据的联调须使用平台批准的能力和测试环境。Issue、PR、夹具和日志均不得包含真实凭据或用户原始数据。
 4. PR 通过 `AIPC CI` 后由仓库维护者决定是否合并。核心变更的合并说明应记录规则、实测情况和影响版本。各平台仍独立决定自己的接入条件。
 

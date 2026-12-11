@@ -5,6 +5,6 @@
   "args": ["-B", "server.py"],
   "skill": {
     "path": "../skills/bilibili-pilot/SKILL.md",
-    "sha256": "68eb1f21fb7fd68df3b32c5d992cf24e90c2077abbe24756603ffd92c549cdc0"
+    "sha256": "1c481a019114f6793e12ce6f285db1eb5a1ad63b1b8c3e5bc0a527c3da5f5030"
   }
 }

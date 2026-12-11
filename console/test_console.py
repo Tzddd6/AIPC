@@ -113,3 +113,38 @@ class AccountConsoleTest(TestCase):
             self.assertEqual(data["grant"]["status"], "revoked")
             self.assertEqual(data["viewer"]["preference"], "hide_this_ai")
             self.assertIsNotNone(data["posts"][0]["body"])
+
+    def test_bilibili_queued_reply_filters_and_admission_levels(self):
+        page = self.action("list_comments", recipient="demo-model", page_size=1)
+        self.assertEqual(page["content_trust"], "untrusted_community_text")
+        more = self.action("list_comments", recipient="demo-model", cursor=page["next_cursor"], page_size=4)
+        comments = page["comments"] + more["comments"]
+        human = next(item for item in comments if item["author_type"] == "human" and item["parent_id"])
+        delivery_id = more["delivery"]["id"] if human in more["comments"] else page["delivery"]["id"]
+        created = self.action("create_draft", body=BODY, parent_id=human["comment_id"], delivery_id=delivery_id)
+        draft_id = created["draft_id"]
+        version = self.state()["target"]["version"]
+        self.action("approve", draft_id=draft_id, draft_revision=1, target_version=version)
+        args = {"draft_id": draft_id, "operation_id": draft_id, "body": BODY,
+                "parent_id": human["comment_id"], "target_version": version}
+        posted = self.action("publish", **args)
+        self.assertTrue(self.action("publish", **args)["replayed"])
+        self.action("set_viewer", viewer="hide_all_ai")
+        self.assertTrue(self.preview()["work"]["contains_ai_generated_content"])
+        self.assertFalse(self.preview()["posts"])
+        self.action("set_viewer", viewer="show")
+        self.action("set_work_filter", enabled=True)
+        self.assertEqual(self.preview()["reason"], "viewer_filtered_ai_work")
+        self.action("set_work_filter", enabled=False)
+        self.action("remove", post_id=posted["post_id"])
+        self.action("set_target_state", target_state="comments_disabled")
+        blocked = self.action("list_comments", 403, recipient="demo-model")
+        self.assertEqual((blocked["level"], blocked["reason"]), ("target", "target_comments_disabled"))
+        self.action("pause")
+        self.assertEqual(self.action("list_comments", 403, recipient="demo-model")["level"], "account")
+        self.action("set_platform_admission", enabled=False)
+        self.assertEqual(self.action("list_comments", 403, recipient="demo-model")["level"], "platform")
+        self.action("revoke")
+        self.action("record_deletion", delivery_id=delivery_id, recipient="demo-model")
+        trace = self.client.get("/api/audit", params={"operation_id": draft_id}).json()["events"]
+        self.assertTrue({"comments_listed", "approve", "publish", "remove", "data_deleted"} <= {event["action"] for event in trace})

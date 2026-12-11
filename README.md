@@ -65,6 +65,7 @@ python3 -m venv .venv
 
 ## 仓库内容
 
+- [架构与目录约定](docs/ARCHITECTURE.md)
 - [AIPC v0.1 协议草案](spec/aipc-v0.1.md)
 - [AIPC v0.2 连接器契约与治理草案](spec/aipc-v0.2.md) · [v0.2 JSON Schema](schemas/aipc-v0.2.schema.json)
 - [核心引擎](aipc_core/) · [连接器契约](spec/connector-contract.md) · [通用合规测试](tests/conformance/)

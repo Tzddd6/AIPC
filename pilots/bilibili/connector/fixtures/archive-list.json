@@ -1,0 +1,13 @@
+{
+  "code": 0,
+  "message": "0",
+  "request_id": "fictional-list-request",
+  "ttl": 1,
+  "data": {
+    "list": [
+      {"resource_id": "fictional-other-001", "title": "另一条虚构稿件"},
+      {"resource_id": "fictional-video-001", "title": "获准查看的虚构稿件", "tid": 201}
+    ],
+    "page": {"pn": 1, "ps": 2, "total": 2}
+  }
+}

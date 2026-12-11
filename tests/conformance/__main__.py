@@ -170,6 +170,34 @@ class Contract(IsolatedAsyncioTestCase):
             await self.manage(first, "set_viewer", viewer="hide_all_ai")
             self.assertFalse((await first.call("aipc_preview_delivery", {"channel": enabled_channel}))["posts"])
 
+    async def test_comment_pages_queued_human_reply_and_audit(self):
+        async with self.session() as (first, second, status):
+            if not {"comment_pages", "reply_drafts", "linked_audit"} <= set(status["capabilities"]):
+                self.skipTest("Connector has not declared the optional community capabilities")
+            token = await self.token(first)
+            read = self.delivery_args(status, status["data_uses"][0])
+            page = await self.signed(first, status, token, "aipc_list_comments", {**read, "page_size": 1})
+            VALIDATORS["0.2"].validate(page)
+            self.assertTrue(page["next_cursor"])
+            second_page = await self.signed(second, status, token, "aipc_list_comments",
+                                            {**read, "cursor": page["next_cursor"], "page_size": 3})
+            human = next((row for row in page["comments"] + second_page["comments"] if row["author_type"] == "human"), None)
+            self.assertIsNotNone(human, "Reference fixture must contain a public human comment")
+            delivery_id = second_page["delivery"]["id"] if human in second_page["comments"] else page["delivery"]["id"]
+            created = await self.manage(first, "create_draft", body="Queued conformance reply", parent_id=human["comment_id"],
+                                        delivery_id=delivery_id)
+            draft_id = created["draft_id"]
+            version = status["target"]["version"]
+            snapshot = await second.call("aipc_snapshot")
+            draft = next(row for row in snapshot["drafts"] if row["id"] == draft_id)
+            VALIDATORS["0.2"].validate(draft)
+            await self.manage(second, "approve", draft_id=draft_id, draft_revision=draft["revision"], target_version=version)
+            args = self.draft(status, draft_id=draft_id, operation_id=draft_id, body=draft["body"], parent_id=draft["parent_id"])
+            posted = await self.signed(first, status, token, "aipc_publish", args)
+            await self.manage(second, "remove", post_id=posted["post_id"])
+            trace = await first.call("aipc_query_audit", {"delivery_id": delivery_id})
+            self.assertTrue({"comments_listed", "approve", "publish", "remove"} <= {item["action"] for item in trace["events"]})
+
 
 def main():
     parser = argparse.ArgumentParser(description="Run AIPC v0.2 black-box connector conformance")

@@ -3,6 +3,7 @@ const draft = $("#draft");
 const viewer = $("#viewer");
 const grantButton = $("#grant-button");
 const draftButtons = [...document.querySelectorAll("[data-action]")];
+const targetLabels = {public: "公开", self_only: "仅自己可见", comments_disabled: "关闭评论", selected_comments: "精选评论"};
 const channelLabels = {
   thread: "原讨论页", search: "搜索", recommendation: "推荐流", hot_list: "热榜",
   notification: "通知", direct_message: "私信", cross_community: "跨社区",
@@ -18,6 +19,16 @@ let previewSequence = 0;
 let noticeTimer;
 let selection = {};
 let lastPublication;
+let draftId = "";
+let commentPage;
+let pageNumber = 0;
+let commentsById = new Map();
+let auditEvents;
+let auditFilter;
+
+function selectedDraft() {
+  return state?.drafts?.find((item) => item.id === draftId);
+}
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -73,15 +84,22 @@ async function request(path, body) {
 
 function renderControls() {
   const active = state?.grant.status === "active" && state.grant.policy_version === state.policy_version;
-  const currentApproval = active && state?.approval && state.draft === draft.value
-    && state.approval.parent_id === ($("#reply-parent").value || null);
+  const queued = selectedDraft();
+  const approval = queued ? queued.approval : state?.approval;
+  const parentId = $("#reply-parent").value || null;
+  const draftSaved = !queued || (queued.body === draft.value && queued.parent_id === parentId);
+  const currentApproval = active && approval && (queued?.body ?? state.draft) === draft.value && approval.parent_id === parentId;
   const bodyReady = Boolean(draft.value.trim());
   draft.disabled = !state || busy;
   viewer.disabled = !state || busy;
   grantButton.disabled = !state || busy;
-  for (const id of ["platform-picker", "account-picker", "reply-parent", "recipient", "admission-switch", "ai-reply-switch"]) {
+  for (const id of ["platform-picker", "account-picker", "reply-parent", "recipient", "admission-switch", "ai-reply-switch",
+    "draft-picker", "platform-admission", "target-state", "work-filter", "selected-comments-approval", "read-comments"]) {
     $("#" + id).disabled = !state || busy;
   }
+  $("#new-draft").disabled = !state || busy || !bodyReady;
+  $("#cancel-draft").disabled = !queued || busy;
+  $("#next-comments").disabled = busy || !commentPage?.next_cursor;
   $("#issue-token").disabled = busy || !active;
   $("#read-data").disabled = busy || !active;
   $("#pause-grant").disabled = busy || !state || !["active", "paused"].includes(state.grant.status);
@@ -91,7 +109,8 @@ function renderControls() {
   for (const button of draftButtons) {
     const action = button.dataset.action;
     button.disabled = !state || busy || !bodyReady
-      || (action !== "save_draft" && !active)
+      || (action !== "save_draft" && (!active || !state.target))
+      || (action === "approve" && !draftSaved)
       || (action === "publish" && (!currentApproval || !state.connector_connected));
   }
   for (const button of document.querySelectorAll("#moderation-posts button, #delivery-list button")) button.disabled = busy;
@@ -100,12 +119,12 @@ function renderControls() {
   status.textContent = currentApproval ? "已批准" : bodyReady ? "待审批" : "无草稿";
   status.className = currentApproval ? "pill good" : "pill neutral";
   $("#approval-note").textContent = currentApproval
-    ? "审批有效至 " + date(state.approval.expires_at)
-    : "批准后才可发布。编辑正文需要重新审批。";
+    ? "审批有效至 " + date(approval.expires_at)
+    : queued && !draftSaved ? "保存修改后可重新审批。" : "批准后才可发布。编辑正文需要重新审批。";
   const binding = $("#binding-status");
   binding.hidden = !currentApproval;
   binding.textContent = currentApproval
-    ? "SHA-256 " + state.approval.content_sha256 + " · 目标 " + state.approval.target_version
+    ? "SHA-256 " + approval.content_sha256 + " · 目标 " + approval.target_version
     : "";
 }
 
@@ -157,10 +176,15 @@ function renderPosts() {
 function renderEvents() {
   const list = $("#event-list");
   list.replaceChildren();
-  for (const event of state.events) {
+  const events = auditEvents ?? state.events;
+  if (!events.length) list.append(node("li", "muted", "暂无匹配记录"));
+  for (const event of events) {
     const row = node("li", event.action === "denied" ? "event-denied" : "");
+    const label = node("span", "", event.label);
+    if (event.operation_id) label.append(node("small", "event-link", "操作 " + event.operation_id));
+    if (event.delivery_id) label.append(node("small", "event-link", "交付 " + event.delivery_id));
     row.append(icon(event.action === "authorize" || event.action === "revoke" ? "lock" : "log"),
-      node("span", "", event.label), timestamp(event.at));
+      label, timestamp(event.at));
     list.append(row);
   }
 }
@@ -186,6 +210,48 @@ function fillOptions(select, options, selected) {
   if (options.some(([value]) => value === selected)) select.value = selected;
 }
 
+function renderDraftSelection(useStoredDraft) {
+  const queued = selectedDraft();
+  if (!queued) draftId = "";
+  fillOptions($("#draft-picker"), [["", "当前草稿"], ...(state.drafts || []).map((item) =>
+    [item.id, (item.approval ? "已批准 · " : "待审批 · ") + item.body.slice(0, 22)])], draftId);
+  if (useStoredDraft) draft.value = queued?.body ?? state.draft;
+  const parent = $("#reply-parent");
+  const savedParent = queued ? queued.parent_id : state.approval?.parent_id;
+  const selected = useStoredDraft ? savedParent || "" : parent.value;
+  const options = new Map([["", "回复原始讨论"]]);
+  for (const post of state.posts.filter((item) => item.removed_at === null)) {
+    options.set(post.id, "回复 AI · " + (post.body || "").slice(0, 35));
+  }
+  for (const comment of commentsById.values()) {
+    options.set(comment.comment_id, "回复" + (comment.author_type === "ai" ? " AI · " : "观众 · ") + comment.summary);
+  }
+  if (selected && !options.has(selected)) options.set(selected, "回复 " + selected);
+  fillOptions(parent, [...options], selected);
+}
+
+function renderComments() {
+  const list = $("#comment-list");
+  list.replaceChildren();
+  const status = $("#comments-status");
+  status.textContent = commentPage ? `第 ${pageNumber} 页 · ${commentPage.comments.length} 条` : "";
+  for (const comment of commentPage?.comments || []) {
+    const item = node("li");
+    const detail = node("div", "post-detail");
+    detail.append(node("strong", "", comment.summary), node("small", "", (comment.author_type === "ai" ? "AI 账号" : "观众")
+      + (comment.parent_id ? " · 楼中楼回复 " + comment.parent_id : " · 主评论")));
+    const reply = node("button", "button quiet", "回复");
+    reply.type = "button";
+    reply.addEventListener("click", () => {
+      $("#reply-parent").value = comment.comment_id;
+      draft.focus();
+      renderControls();
+    });
+    item.append(detail, reply);
+    list.append(item);
+  }
+}
+
 function renderData() {
   const recipients = state.data_uses.map((rule) => [rule.recipient, rule.recipient]);
   const select = $("#recipient");
@@ -198,7 +264,8 @@ function renderData() {
     const row = node("li");
     const details = node("div", "post-detail");
     details.append(node("strong", "", delivery.recipient + " · " + delivery.data_category),
-      node("small", "", delivery.purpose + " · 保留 " + delivery.retention_seconds + " 秒"));
+      node("small", "", delivery.purpose + " · 保留 " + delivery.retention_seconds + " 秒"),
+      node("span", "event-link", delivery.id));
     row.append(details);
     if (delivery.deletion_receipt) {
       row.append(node("span", "pill good", "收到删除回执"));
@@ -257,12 +324,22 @@ function renderState(useStoredDraft) {
   $("#grant-id").title = grantId;
   $("#grant-expiry").textContent = date(state.grant.expires_at);
   $("#target-title").textContent = state.target?.title ?? (active ? "样例内容暂不可用" : "已停止读取样例内容");
-  $("#target-meta").textContent = state.target?.id ?? (active ? "本地 MCP 暂未返回目标" : "重新授权后可读取");
-  if (useStoredDraft) draft.value = state.draft;
-  const parent = $("#reply-parent");
-  fillOptions(parent, [["", "回复原始讨论"], ...state.posts.filter((post) => !post.removed_at)
-    .map((post) => [post.id, "回复 AI · " + post.body.slice(0, 35)])],
-  useStoredDraft ? state.approval?.parent_id || "" : parent.value);
+  $("#target-meta").textContent = (state.target?.id ?? state.target_id) + (state.target_state ? " · " + targetLabels[state.target_state] : "");
+  const capabilities = state.capabilities || [];
+  for (const [selector, capability] of [["#draft-tools", "reply_drafts"], ["#comments-panel", "comment_pages"],
+    ["#work-filter-row", "work_ai_labels"], ["#target-state-row", "work_ai_labels"],
+    ["#platform-admission-row", "admission_levels"], ["#audit-filter", "linked_audit"]]) {
+    $(selector).hidden = !capabilities.includes(capability);
+  }
+  $("#selected-comments-row").hidden = !capabilities.includes("work_ai_labels") || state.target_state !== "selected_comments";
+  $("#selected-comments-approval").checked = state.community.selected_comments_approved === true;
+  $("#target-state").value = state.target_state || "public";
+  $("#platform-admission").checked = state.platform_enabled !== false;
+  $("#work-filter").checked = state.viewer.hide_ai_generated_works === true;
+  $("#admission-levels").textContent = capabilities.includes("admission_levels")
+    ? `平台 ${state.platform_enabled ? "开放" : "熔断"} · 账号 ${receipt.textContent} · 稿件 ${state.community.enabled ? targetLabels[state.target_state] : "熔断"}` : "";
+  renderDraftSelection(useStoredDraft);
+  renderComments();
   viewer.value = state.viewer.preference === "hide_this_ai" && state.viewer.blocked_account !== state.account.id
     ? "show" : state.viewer.preference;
   $("#admission-switch").checked = state.community.enabled;
@@ -291,13 +368,21 @@ async function refreshPreview() {
   try {
     const result = await request(query("/api/preview", {channel}));
     if (sequence !== previewSequence) return;
+    const work = result.work && node("p", "preview-work", result.work.title
+      + (result.work.contains_ai_generated_content ? " · 含有 AI 生成内容" : "")
+      + (result.work.author_type === "ai" ? " · AI 账号" : ""));
     if (!result.visible) {
       const messages = {
         viewer_filtered_ai: "已按观众偏好隐藏 AI 账号的回复。",
+        viewer_filtered_ai_work: "已按观众偏好隐藏含 AI 标签的作品。",
+        target_self_only: "这份稿件仅自己可见。",
+        target_comments_disabled: "这份稿件已关闭评论。",
+        target_selected_comments: "这份稿件处于精选评论模式。",
         channel_disabled: "试点尚未向此渠道分发 AI 回复。",
         content_not_published: "当前没有可展示的回复。",
       };
       previewMessage(messages[result.reason] || "当前内容不可见。");
+      if (work) $("#preview").prepend(work);
       return;
     }
     const replies = result.posts.map((post) => {
@@ -307,15 +392,22 @@ async function refreshPreview() {
       article.append(head, node("p", "", post.body), timestamp(post.created_at));
       return article;
     });
-    $("#preview").replaceChildren(...replies);
+    $("#preview").replaceChildren(...(work ? [work, ...replies] : replies));
   } catch {
     if (sequence === previewSequence) previewMessage("本地连接器暂不可用，无法预览。");
   }
 }
 
 async function load(useStoredDraft = false) {
-  state = await request(query("/api/state"));
+  const next = await request(query("/api/state"));
+  if (state && (state.target?.version !== next.target?.version || state.target_state !== next.target_state)) {
+    commentPage = undefined;
+    pageNumber = 0;
+    commentsById.clear();
+  }
+  state = next;
   selection = {platform: state.platform.id, account: state.account.id};
+  if (auditFilter) auditEvents = (await request(query("/api/audit", auditFilter))).events;
   renderState(useStoredDraft);
   await refreshPreview();
 }
@@ -331,6 +423,13 @@ function messageFor(error) {
     data_use_denied: "接收方或用途未获授权，未交付数据。",
     community_closed: "版主已停止本讨论串的 AI 准入。",
     grant_not_active: "当前授权无效，请重新授权。",
+    platform_stopped: "平台级熔断已停止 AI 读取和发布。",
+    account_paused: "这个 AI 账号已暂停。",
+    target_self_only: "稿件仅自己可见，读取和发布已拦截。",
+    target_comments_disabled: "UP 主已关闭评论，读取和发布已拦截。",
+    target_selected_comments: "精选评论模式需要特批，读取和发布已拦截。",
+    draft_changed: "草稿已被修改，请刷新并重新核对。",
+    target_changed: "目标版本已变化，请重新批准当前草稿。",
   }[error.details?.reason];
   if (reason) return reason;
   return {
@@ -358,14 +457,19 @@ async function change(command) {
   }
   try {
     const result = await request("/api/action", {...command, platform: selection.platform, account_id: selection.account});
-    const useStoredDraft = ["save_draft", "approve", "publish"].includes(command.action);
+    const useStoredDraft = ["save_draft", "create_draft", "edit_draft", "cancel_draft", "approve", "publish"].includes(command.action);
+    if (command.action === "create_draft") draftId = result.draft_id;
+    if (["cancel_draft", "publish"].includes(command.action) && command.draft_id === draftId) draftId = "";
     if (command.action === "publish") lastPublication = command;
     await load(useStoredDraft);
     notice({
       authorize: "已签发新的模拟授权", revoke: "授权已撤销，历史内容仍可查看",
       approve: "草稿已批准", save_draft: "草稿已保存",
+      create_draft: "新草稿已保存", edit_draft: "草稿已更新", cancel_draft: "草稿已取消",
       publish: "AI 回复已在本地发布", remove: "回复已撤下，操作记录保留",
       set_viewer: "观众偏好已更新",
+      set_work_filter: "作品级屏蔽已更新", set_target_state: "稿件状态已更新",
+      set_platform_admission: "平台准入已更新", set_selected_comments_approval: "精选评论特批已更新",
       pause: "授权已暂停", resume: "授权已恢复", issue_token: "已签发短期模拟令牌",
       set_admission: "版主准入规则已更新", set_ai_reply: "AI 回复规则已更新",
       read: "模拟数据已交付", record_deletion: "已记录模拟删除回执",
@@ -373,6 +477,32 @@ async function change(command) {
     if (result.replayed) notice("幂等重试返回同一回复，额度未重复扣减");
   } catch (error) {
     await load().catch(() => {});
+    notice(messageFor(error), true);
+  } finally {
+    busy = false;
+    renderControls();
+  }
+}
+
+async function loadComments(cursor) {
+  if (busy) return;
+  busy = true;
+  renderControls();
+  const version = state.target?.version;
+  try {
+    const page = await request("/api/action", {action: "list_comments", cursor, recipient: $("#recipient").value,
+      platform: selection.platform, account_id: selection.account});
+    await load();
+    if (version !== state.target?.version) return;
+    if (!cursor) commentsById.clear();
+    for (const item of page.comments) commentsById.set(item.comment_id, {...item, deliveryId: page.delivery.id});
+    commentPage = page;
+    pageNumber = cursor ? pageNumber + 1 : 1;
+    renderComments();
+    renderDraftSelection(false);
+  } catch (error) {
+    await load().catch(() => {});
+    $("#comments-status").textContent = messageFor(error);
     notice(messageFor(error), true);
   } finally {
     busy = false;
@@ -409,31 +539,82 @@ $("#reply-parent").addEventListener("change", renderControls);
 for (const button of draftButtons) {
   button.addEventListener("click", () => {
     const action = button.dataset.action;
+    const queued = selectedDraft();
     const command = {action, body: draft.value, parent_id: $("#reply-parent").value || null};
-    if (action === "approve") command.operation_id = crypto.randomUUID();
+    if (queued) command.draft_id = queued.id;
+    if (action === "save_draft" && queued) command.action = "edit_draft";
+    if (action === "approve") {
+      if (queued) {
+        command.draft_revision = queued.revision;
+        command.target_version = state.target.version;
+      } else {
+        command.operation_id = crypto.randomUUID();
+      }
+    }
     if (action === "publish") {
-      command.operation_id = state.approval.operation_id;
-      command.target_version = state.approval.target_version;
+      const approval = queued ? queued.approval : state.approval;
+      command.operation_id = approval.operation_id;
+      command.target_version = approval.target_version;
     }
     void change(command);
   });
 }
+$("#draft-picker").addEventListener("change", (event) => {
+  draftId = event.target.value;
+  renderDraftSelection(true);
+  renderControls();
+});
+$("#new-draft").addEventListener("click", () => {
+  const parentId = $("#reply-parent").value || null;
+  void change({action: "create_draft", body: draft.value, parent_id: parentId,
+    delivery_id: commentsById.get(parentId)?.deliveryId ?? commentPage?.delivery.id ?? null});
+});
+$("#cancel-draft").addEventListener("click", () => {
+  if (draftId) confirmAction("取消这条草稿？", "取消后，这条草稿和它的审批将从队列移除。",
+    {action: "cancel_draft", draft_id: draftId}, "确认取消");
+});
 $("#moderation-posts").addEventListener("click", (event) => {
   const postId = event.target.closest("button[data-post]")?.dataset.post;
   if (postId) confirmAction("撤下这条回复？", "普通用户将看不到这条回复。发布和撤下的操作记录仍会保留。",
     {action: "remove", post_id: postId}, "确认撤下");
 });
 viewer.addEventListener("change", () => { void change({action: "set_viewer", viewer: viewer.value}); });
+$("#work-filter").addEventListener("change", (event) => { void change({action: "set_work_filter", enabled: event.target.checked}); });
 $("#issue-token").addEventListener("click", () => { void change({action: "issue_token"}); });
 $("#pause-grant").addEventListener("click", () => { void change({action: state.grant.status === "paused" ? "resume" : "pause"}); });
 $("#retry-publish").addEventListener("click", () => { if (lastPublication) void change(lastPublication); });
 $("#admission-switch").addEventListener("change", (event) => { void change({action: "set_admission", enabled: event.target.checked}); });
 $("#ai-reply-switch").addEventListener("change", (event) => { void change({action: "set_ai_reply", enabled: event.target.checked}); });
+$("#platform-admission").addEventListener("change", (event) => { void change({action: "set_platform_admission", enabled: event.target.checked}); });
+$("#target-state").addEventListener("change", (event) => { void change({action: "set_target_state", target_state: event.target.value}); });
+$("#selected-comments-approval").addEventListener("change", (event) => {
+  void change({action: "set_selected_comments_approval", enabled: event.target.checked});
+});
+$("#read-comments").addEventListener("click", () => { void loadComments(null); });
+$("#next-comments").addEventListener("click", () => { if (commentPage?.next_cursor) void loadComments(commentPage.next_cursor); });
 $("#recipient").addEventListener("change", showDataRule);
 $("#read-data").addEventListener("click", () => { void change({action: "read", recipient: $("#recipient").value}); });
 $("#delivery-list").addEventListener("click", (event) => {
   const data = event.target.closest("button[data-delivery]")?.dataset;
   if (data) void change({action: "record_deletion", delivery_id: data.delivery, recipient: data.recipient});
+});
+$("#audit-filter").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (busy) return;
+  const id = $("#audit-id").value.trim();
+  const filter = id ? {[$("#audit-key").value]: id} : undefined;
+  busy = true;
+  renderControls();
+  try {
+    auditEvents = filter ? (await request(query("/api/audit", filter))).events : undefined;
+    auditFilter = filter;
+    renderEvents();
+  } catch (error) {
+    notice(messageFor(error), true);
+  } finally {
+    busy = false;
+    renderControls();
+  }
 });
 
 async function switchContext(next) {
@@ -444,6 +625,13 @@ async function switchContext(next) {
   previewMessage("正在切换模拟账号");
   selection = next;
   lastPublication = undefined;
+  draftId = "";
+  commentPage = undefined;
+  pageNumber = 0;
+  commentsById.clear();
+  auditFilter = undefined;
+  auditEvents = undefined;
+  $("#audit-id").value = "";
   try {
     await load(true);
   } catch {

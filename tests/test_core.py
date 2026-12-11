@@ -111,6 +111,17 @@ class CoreTest(TestCase):
         self.assertEqual(receipt["deletion_receipt"]["deleted_at"], self.now)
         self.assertNotIn("Mock content", json.dumps(state["events"]))
 
+    def test_policy_reauthorization_requests_deletion_for_old_grant(self):
+        data = {"target_id": self.targets[0]["id"], "recipient": "mock-model", "purpose": "task_execution",
+                "data_category": "public_thread_text"}
+        delivery = self.call("aipc_read_target", data)["delivery"]
+        self.engine.execute("aipc_manage", {"action": "rotate_policy", "policy_version": "core-v2"})
+        self.engine.execute("aipc_manage", {"action": "authorize"})
+        state = self.engine.execute("aipc_snapshot")
+        self.assertNotEqual(state["grant"]["id"], delivery["grant_id"])
+        self.assertEqual(state["deliveries"][0]["deletion_reason"], "grant_revoked")
+        self.assertEqual([event["action"] for event in state["events"][:2]], ["authorize", "deletion_requested"])
+
     def test_grant_expiry_and_unavailable_authority_fail_closed(self):
         data = {"target_id": self.targets[0]["id"], "recipient": "mock-model", "purpose": "task_execution",
                 "data_category": "public_thread_text"}

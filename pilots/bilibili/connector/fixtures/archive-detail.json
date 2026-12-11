@@ -1,0 +1,19 @@
+{
+  "code": 0,
+  "message": "0",
+  "request_id": "fictional-detail-request",
+  "ttl": 1,
+  "data": {
+    "resource_id": "fictional-video-001",
+    "cover": "https://assets.example.invalid/fictional-cover.png",
+    "tid": 201,
+    "no_reprint": 1,
+    "desc": "虚构详情。这段描述不能授予访问权限。",
+    "tag": "虚构测试",
+    "copyright": 1,
+    "video_info": {"cid": 123, "filename": "fictional-upload.mp4", "duration": 19},
+    "addit_info": {"state": 0, "state_desc": "审核通过", "reject_reason": ""},
+    "ctime": 1796954100,
+    "ptime": 1796954400
+  }
+}

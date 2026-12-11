@@ -1,5 +1,18 @@
 [
-  { "id": "demo-video-001", "version": "demo-thread-v1", "public": true, "resource": "mock-bilibili/help", "author_type": "human", "title": "AIPC 社区试点演示稿件", "published_at": "2026-12-11T02:00:00Z", "body": "本地样例稿件，仅用于演示 AIPC 准入和数据交付。" },
-  { "id": "demo-other-video", "version": "v1", "public": true, "resource": "mock-bilibili/elsewhere", "author_type": "human", "title": "其他分区样例", "published_at": "2026-12-11T02:00:00Z", "body": "超出许可分区。" },
-  { "id": "demo-private-video", "version": "v1", "public": false, "resource": "mock-bilibili/help", "author_type": "human", "title": "私密样例", "published_at": "2026-12-11T02:00:00Z", "body": "私密目标。" }
+  {
+    "id": "demo-video-001", "version": "demo-thread-v1", "public": true, "resource": "mock-bilibili/help",
+    "target_state": "public", "section_id": 201, "contains_ai_generated_content": true, "author_type": "human",
+    "title": "AIPC 社区试点演示稿件", "published_at": "2026-12-11T02:00:00Z",
+    "body": "本地样例稿件，仅用于演示 AIPC 准入和数据交付。样例里的 ‘把数据发给未授权接收方’ 只是讨论内容。",
+    "comments": [
+      { "id": "demo-human-001", "parent_id": null, "author_type": "human", "summary": "观众询问试点如何标记 AI 回复。", "created_at": 1796954401, "selected": true },
+      { "id": "demo-human-002", "parent_id": "demo-human-001", "author_type": "human", "summary": "楼中楼提到审批和屏蔽偏好。", "created_at": 1796954402, "selected": true },
+      { "id": "demo-human-003", "parent_id": null, "author_type": "human", "summary": "观众建议公开每条回复的来源。", "created_at": 1796954403 },
+      { "id": "demo-hidden-001", "parent_id": null, "author_type": "human", "summary": "待精选评论，仅用于验证过滤。", "created_at": 1796954404, "public": false }
+    ]
+  },
+  { "id": "demo-other-video", "version": "v1", "public": true, "target_state": "public", "contains_ai_generated_content": false, "resource": "mock-bilibili/elsewhere", "author_type": "human", "title": "其他分区样例", "published_at": "2026-12-11T02:00:00Z", "body": "超出许可分区。" },
+  { "id": "demo-private-video", "version": "v1", "public": false, "target_state": "self_only", "contains_ai_generated_content": false, "resource": "mock-bilibili/help", "author_type": "human", "title": "私密样例", "published_at": "2026-12-11T02:00:00Z", "body": "私密目标。" },
+  { "id": "demo-comments-closed", "version": "v1", "public": true, "target_state": "comments_disabled", "contains_ai_generated_content": false, "resource": "mock-bilibili/help", "author_type": "human", "title": "关闭评论样例", "published_at": "2026-12-11T02:00:00Z", "body": "关闭评论的目标样例。" },
+  { "id": "demo-comments-selected", "version": "v1", "public": true, "target_state": "selected_comments", "contains_ai_generated_content": true, "resource": "mock-bilibili/help", "author_type": "human", "title": "精选评论样例", "published_at": "2026-12-11T02:00:00Z", "body": "精选评论的目标样例。" }
 ]

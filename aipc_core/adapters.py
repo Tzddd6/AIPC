@@ -26,7 +26,7 @@ from .validation import ROOT, digest, load_manifest
 
 
 TOOLS = tuple(LOCAL | PROTECTED)
-WRITES = {"aipc_manage", "aipc_issue_token", "aipc_publish", "aipc_read_target", "aipc_record_data_deletion", "aipc_introspect"}
+WRITES = {*PROTECTED, "aipc_manage", "aipc_issue_token", "aipc_record_data_deletion"} - {"aipc_preview_publish"}
 TEST_SCOPE = re.compile(r"conformance-[0-9a-f]{32}")
 TEST_SCOPE_HEADER = "x-aipc-test-scope"
 

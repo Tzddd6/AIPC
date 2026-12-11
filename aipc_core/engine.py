@@ -1,4 +1,4 @@
-"""Shared authorization, publication, visibility and data lifecycle rules."""
+"""Orchestration and transaction boundaries for shared platform actions."""
 
 from copy import deepcopy
 import re
@@ -6,55 +6,35 @@ import sqlite3
 from time import time
 from uuid import uuid4
 
-from .auth import LocalAuthority
+from .capabilities import comments, drafts
+from .constraints.approval import approval_matches, check_target_version, create_approval
+from .constraints.auth import LocalAuthority
+from .constraints.grant import (
+    check_active_grant, check_platform_admission, check_reply_target, check_target_scope, grant_status, new_grant, next_grant_status,
+)
+from .constraints.rate_limit import (
+    COMMENT_LIMITS, check_comment_page_size, check_publication_quota, check_read_quota, enforce_comment_quota, rolling_windows,
+)
 from .errors import Problem
-from .validation import CHANNELS, VALIDATORS, digest, index_unique
+from .governance import audit, data_privacy, delivery, moderation
+from .governance.delivery import VIEWERS as VIEWERS
+from .validation import CHANNELS as CHANNELS, VALIDATORS, digest, index_unique
 
 
 IDENTIFIER = re.compile(VALIDATORS["0.2"].schema["$defs"]["identifier"]["pattern"])
-VIEWERS = ("show", "hide_this_ai", "hide_all_ai")
 PROTECTED = {
-    "aipc_read_target": "read_target", "aipc_preview_publish": "preview_publish",
+    "aipc_read_target": "read_target", "aipc_list_comments": "list_comments", "aipc_preview_publish": "preview_publish",
     "aipc_publish": "publish", "aipc_introspect": "introspect",
 }
 LOCAL = {
     "aipc_get_status": "status", "aipc_snapshot": "snapshot", "aipc_manage": "manage",
     "aipc_issue_token": "issue_token", "aipc_preview_delivery": "preview_delivery",
-    "aipc_record_data_deletion": "record_data_deletion",
+    "aipc_record_data_deletion": "record_data_deletion", "aipc_query_audit": "query_audit",
 }
 
 
 def identifier(prefix):
     return f"{prefix}-{uuid4().hex}"
-
-
-def grant_status(grant, now):
-    if grant["status"] != "revoked" and now >= grant["expires_at"]:
-        return "expired"
-    return grant["status"]
-
-
-def approval_matches(approval, *, grant, target, body, operation_id, parent_id, now):
-    return bool(approval and now < approval["expires_at"] and (
-        approval["grant_id"], approval["target_id"], approval["target_version"],
-        approval["content_sha256"], approval["operation_id"], approval["parent_id"],
-    ) == (grant["id"], target["id"], target["version"], digest(body.encode()), operation_id, parent_id))
-
-
-def rolling_windows(posts, windows, account_id, target_id, now):
-    rows = []
-    for window in windows:
-        scope = window["scope"]
-        seconds = window["window_seconds"]
-        stamps = sorted(
-            post["created_at"] for post in posts
-            if now - seconds < post["created_at"] <= now
-            and (scope == "target_all_ai" or post["account_id"] == account_id)
-            and (scope == "account" or post["target_id"] == target_id)
-        )
-        maximum = window["max_posts"]
-        rows.append({**window, "used": len(stamps), "retry_at": stamps[-maximum] + seconds if len(stamps) >= maximum else None})
-    return rows
 
 
 class Engine:
@@ -74,18 +54,18 @@ class Engine:
         self.clock = clock
         self.authority = authority or LocalAuthority()
         self.read_limit = profile["read_per_minute"] if read_limit is None else read_limit
+        self.comment_limits = self.governance.get("comment_limits", COMMENT_LIMITS)
+        if self.comment_limits["max_items"] < self.comment_limits["max_page_size"]:
+            raise ValueError("The rolling comment item limit must fit one maximum-sized page")
 
     def new_grant(self, account_id, now, policy_version):
-        return {
-            "id": identifier("grant"), "account_id": account_id, "status": "active", "issued_at": now,
-            "expires_at": now + 86400, "policy_version": policy_version,
-            "resources": [self.resource], "data_uses": list(self.data_uses.values()),
-        }
+        return new_grant(identifier("grant"), account_id, now, policy_version, self.resource, self.data_uses.values())
 
     def initial_state(self, now):
         return {
             "policy_version": self.policy_version,
             "target_versions": {},
+            "target_states": {}, "platform_enabled": True,
             "accounts": {account: {
                 "grant": self.new_grant(account, now, self.policy_version), "approval": None, "token": None,
                 "draft": "感谢分享！这是一条等待人工审批的模拟回复。",
@@ -95,12 +75,13 @@ class Engine:
                 "account_id": account, "created_at": now - 90000 - index, "removed_at": None,
                 "body": "欢迎来到 AIPC 模拟讨论。切换观众偏好可以查看 AI 回复的显隐效果。",
             } for index, account in enumerate(self.accounts, start=1)],
-            "events": [], "tokens": {}, "used_proofs": {}, "deliveries": [], "reads": [],
-            "communities": {self.default_target: {
-                "enabled": True, "allow_ai_to_ai_reply": self.governance.get("allow_ai_to_ai_reply", False),
-            }},
+            "events": [], "tokens": {}, "used_proofs": {}, "deliveries": [], "reads": [], "comment_reads": [],
+            "communities": {self.default_target: self.community_defaults()},
             "viewer": {"preference": "show", "blocked_account": None},
         }
+
+    def community_defaults(self):
+        return {"enabled": True, "allow_ai_to_ai_reply": self.governance.get("allow_ai_to_ai_reply", False)}
 
     def execute(self, action, arguments=None, authorization=None, *, scope=None):
         if arguments is None:
@@ -113,6 +94,11 @@ class Engine:
                 now = self.clock()
                 state.setdefault("policy_version", self.policy_version)
                 state.setdefault("target_versions", {})
+                state.setdefault("target_states", {})
+                state.setdefault("platform_enabled", True)
+                for target in self.targets.values():
+                    if target["resource"] == self.resource:
+                        state["communities"].setdefault(target["id"], self.community_defaults())
                 self.expire(state, now)
                 # Keep proof consumption, expiry notifications and denial audit on handled failures.
                 try:
@@ -127,7 +113,9 @@ class Engine:
                 except Problem as error:
                     failure = error
                     if action not in ("aipc_snapshot", "aipc_preview_delivery"):
-                        self.audit(state, "denied", now, f"{action} / {error.code}")
+                        reason = error.details.get("reason")
+                        label = f"{action} / {error.code}"
+                        self.audit(state, "denied", now, f"{label} / {reason}" if reason else label)
                 else:
                     return result
             raise failure
@@ -139,27 +127,26 @@ class Engine:
             state[collection] = {key: value for key, value in state[collection].items()
                                  if (value["expires_at"] if isinstance(value, dict) else value) > now}
         state["reads"] = [read for read in state["reads"] if read["at"] > now - 60]
-        for delivery in state["deliveries"]:
-            if delivery["deletion_requested_at"] is not None:
-                continue
-            grant = state["accounts"][delivery["account_id"]]["grant"]
-            if grant["id"] != delivery["grant_id"] or grant["status"] == "revoked":
-                reason = "grant_revoked"
-            elif grant_status(grant, now) == "expired":
-                reason = "grant_expired"
-            elif now >= delivery["expires_at"]:
-                reason = "retention_expired"
-            else:
-                continue
-            delivery["deletion_requested_at"], delivery["deletion_reason"] = now, reason
-            self.audit(state, "deletion_requested", now, f"{delivery['recipient']} / {reason}")
+        state["comment_reads"] = [row for row in state.get("comment_reads", ())
+                                  if row["at"] > now - self.comment_limits["window_seconds"]]
+        for item in data_privacy.request_due_deletions(state["deliveries"], state["accounts"], now):
+            self.audit(state, "deletion_requested", now, f"{item['recipient']} / {item['deletion_reason']}", delivery_id=item["id"])
 
-    def audit(self, state, action, now, label, *, content_id=None):
+    def audit(self, state, action, now, label, *, content_id=None, delivery_id=None, operation_id=None):
         event = {"kind": "audit_record", "action": action, "at": now, "label": label}
-        if content_id:
-            event["content_id"] = content_id
+        event.update({key: value for key, value in {"content_id": content_id, "delivery_id": delivery_id,
+                                                   "operation_id": operation_id}.items() if value is not None})
         state["events"].insert(0, event)
         del state["events"][self.governance["retention"]["audit_max_entries"]:]
+
+    def query_audit(self, state, now, args):
+        operation_id, delivery_id = args.get("operation_id"), args.get("delivery_id")
+        if operation_id is not None and delivery_id is not None:
+            raise Problem("invalid_request")
+        for value in (operation_id, delivery_id):
+            if value is not None and (not isinstance(value, str) or not IDENTIFIER.fullmatch(value)):
+                raise Problem("invalid_request")
+        return {"events": audit.linked_events(state["events"], operation_id, delivery_id)}
 
     def account(self, state, args):
         account_id = args.get("account_id", self.profile["account"]["id"])
@@ -171,25 +158,32 @@ class Engine:
 
     def active_account(self, state, account_id, now):
         account = self.account(state, {"account_id": account_id})
-        grant = account["grant"]
-        if grant["policy_version"] != state["policy_version"]:
-            raise Problem("policy_changed")
-        if grant_status(grant, now) != "active":
-            raise Problem("admission_denied", reason="grant_not_active")
+        check_platform_admission(state.get("platform_enabled", True))
+        check_active_grant(account["grant"], state["policy_version"], now)
         return account
 
-    def authorized_target(self, state, account, target_id):
+    def target_context(self, state, target_id):
         target = self.targets.get(target_id) if isinstance(target_id, str) else None
-        if not target or not target["public"] or target["resource"] not in account["grant"]["resources"]:
+        if target is None:
+            return None
+        override = state.get("target_states", {}).get(target_id)
+        status = override or target.get("target_state", "public" if target["public"] else "self_only")
+        return {**target, "target_state": status, "public": target["public"] if override is None else status != "self_only",
+                "version": state["target_versions"].get(target_id, target["version"])}
+
+    def authorized_target(self, state, account, target_id):
+        if not isinstance(target_id, str):
             raise Problem("admission_denied", reason="target_out_of_scope")
-        community = state["communities"].get(target_id)
-        if not community or not community["enabled"]:
-            raise Problem("admission_denied", reason="community_closed")
-        return {**target, "version": state["target_versions"].get(target_id, target["version"])}
+        target = self.target_context(state, target_id)
+        check_target_scope(account["grant"], target, state["communities"].get(target_id))
+        return target
 
     def status(self, state, now, args):
         status = {**deepcopy(self.profile), "policy_version": state["policy_version"]}
-        status["target"]["version"] = state["target_versions"].get(self.default_target, status["target"]["version"])
+        target = self.target_context(state, self.default_target)
+        for field in ("version", "target_state", "section_id", "contains_ai_generated_content"):
+            if field in target:
+                status["target"][field] = target[field]
         return status
 
     def issue_token(self, state, now, args):
@@ -206,34 +200,51 @@ class Engine:
 
     def read_target(self, state, now, args, account):
         target = self.authorized_target(state, account, args.get("target_id"))
-        category = args.get("data_category")
-        recipient = args.get("recipient")
-        purpose = args.get("purpose")
-        rules = account["grant"]["data_uses"]
-        permitted = next((rule for rule in rules if (rule["data_category"], rule["recipient"], rule["purpose"])
-                          == (category, recipient, purpose)), None)
-        if permitted is None:
-            raise Problem("admission_denied", reason="data_use_denied")
-        recent = [row["at"] for row in state["reads"] if row["grant_id"] == account["grant"]["id"]]
-        if len(recent) >= self.read_limit:
-            raise Problem("rate_limited", now=now, limit_id="grant-read-minute", retry_at=recent[-self.read_limit] + 60)
-        state["reads"].append({"grant_id": account["grant"]["id"], "at": now})
-        delivery = {
-            **permitted, "kind": "data_delivery", "id": identifier("delivery"),
-            "grant_id": account["grant"]["id"], "account_id": account["grant"]["account_id"],
-            "target_id": target["id"], "delivered_at": now, "expires_at": now + permitted["retention_seconds"],
-            "deletion_requested_at": None, "deletion_reason": None, "deletion_receipt": None,
-        }
-        VALIDATORS["0.2"].validate(delivery)
-        state["deliveries"].insert(0, delivery)
-        self.audit(state, "data_delivered", now, f"已交付样例数据 · {recipient}")
+        grant = account["grant"]
+        permitted = data_privacy.approved_data_use(
+            grant["data_uses"], args.get("data_category"), args.get("recipient"), args.get("purpose"),
+        )
+        check_read_quota(state["reads"], grant["id"], self.read_limit, now)
+        state["reads"].append({"grant_id": grant["id"], "at": now})
+        item = self.deliver_data(state, now, permitted, grant, target["id"])
+        return {"allowed": True, "target": self.public_target(target, with_body=True), "delivery": item}
+
+    def deliver_data(self, state, now, permitted, grant, target_id, *, paginated=False):
+        item = data_privacy.create_delivery(identifier("delivery"), permitted, grant, target_id, now)
+        state["deliveries"].insert(0, item)
+        action = "comments_listed" if paginated else "data_delivered"
+        label = "已交付评论摘要" if paginated else "已交付样例数据"
+        self.audit(state, action, now, f"{label} · {item['recipient']}", delivery_id=item["id"])
         self.expire(state, now)
-        return {"allowed": True, "target": self.public_target(target, with_body=True), "delivery": delivery}
+        return item
+
+    def list_comments(self, state, now, args, account):
+        target = self.authorized_target(state, account, args.get("target_id"))
+        grant = account["grant"]
+        permitted = data_privacy.approved_data_use(
+            grant["data_uses"], "public_thread_text", args.get("recipient"), args.get("purpose"),
+        )
+        page_size, cursor = args.get("page_size", 2), args.get("cursor")
+        if (type(page_size) is not int or page_size < 1 or
+                (cursor is not None and (not isinstance(cursor, str) or not IDENTIFIER.fullmatch(cursor)))):
+            raise Problem("invalid_request")
+        check_comment_page_size(page_size, self.comment_limits, now)
+        page = comments.comment_page(comments.public_comments(target, state["posts"]), cursor, page_size)
+        count = len(page["comments"])
+        enforce_comment_quota(state["comment_reads"], grant["account_id"], count, self.comment_limits, now)
+        state["comment_reads"].append({"account_id": grant["account_id"], "at": now, "pages": 1, "items": count})
+        item = self.deliver_data(state, now, permitted, grant, target["id"], paginated=True)
+        return {**page, "delivery": item}
 
     @staticmethod
     def public_target(target, *, with_body=False):
-        fields = ("id", "title", "version", "published_at", "body") if with_body else ("id", "title", "version", "published_at")
-        return {field: target[field] for field in fields}
+        result = {field: target[field] for field in ("id", "title", "version", "published_at")}
+        for field in ("section_id", "target_state", "contains_ai_generated_content"):
+            if field in target:
+                result[field] = target[field]
+        if with_body:
+            result.update(body=target["body"], content_trust=comments.CONTENT_TRUST)
+        return result
 
     @staticmethod
     def publication_inputs(args):
@@ -254,8 +265,10 @@ class Engine:
         body, operation_id, parent_id = self.publication_inputs(args)
         target = self.authorized_target(state, account, args.get("target_id"))
         grant = account["grant"]
-        if args.get("target_version") != target["version"]:
-            raise Problem("approval_required", reason="target_changed")
+        check_target_version(args.get("target_version"), target["version"])
+        draft_id = args.get("draft_id")
+        if draft_id is not None and operation_id != draft_id:
+            raise Problem("operation_conflict")
         body_hash = digest(body.encode())
         existing = next((post for post in state["posts"] if post.get("operation_id") == operation_id), None)
         if existing:
@@ -263,21 +276,15 @@ class Engine:
                 existing["content_sha256"]) != (grant["id"], target["id"], target["version"], parent_id, body_hash):
                 raise Problem("operation_conflict")
             return {"allowed": True, "post_id": existing["id"], "replayed": True}
-        parent = next((post for post in state["posts"] if post["id"] == parent_id and post["target_id"] == target["id"]
-                       and not post["removed_at"]), None) if parent_id else None
-        if parent_id and parent is None:
-            raise Problem("admission_denied", reason="parent_unavailable")
-        if (parent or target.get("author_type") == "ai") and not state["communities"][target["id"]]["allow_ai_to_ai_reply"]:
-            raise Problem("ai_reply_denied")
-        if not approval_matches(account["approval"], grant=grant, target=target, body=body, operation_id=operation_id,
+        community = state["communities"][target["id"]]
+        visible_comments = comments.public_comments(target, state["posts"]) if parent_id else None
+        check_reply_target(state["posts"], target, parent_id, community, visible_comments=visible_comments)
+        queued = drafts.get_draft(account, draft_id) if draft_id is not None else None
+        approval = queued["approval"] if queued is not None else account["approval"]
+        if not approval_matches(approval, grant=grant, target=target, body=body, operation_id=operation_id,
                                 parent_id=parent_id, now=now):
             raise Problem("approval_required")
-        quota = rolling_windows(state["posts"], self.governance["rate_limits"], grant["account_id"], target["id"], now)
-        exceeded = [row for row in quota if row["retry_at"] is not None]
-        if exceeded:
-            blocker = max(exceeded, key=lambda row: row["retry_at"])
-            raise Problem("rate_limited", now=now, limit_id=blocker["id"], retry_at=blocker["retry_at"],
-                          blocked_windows=[row["id"] for row in exceeded])
+        check_publication_quota(state["posts"], self.governance["rate_limits"], grant["account_id"], target["id"], now)
         if not write:
             return {"allowed": True}
         post = {
@@ -285,55 +292,43 @@ class Engine:
             "account_id": grant["account_id"], "body": body, "created_at": now, "removed_at": None,
             "operation_id": operation_id, "grant_id": grant["id"], "content_sha256": body_hash, "parent_id": parent_id,
         }
+        delivery_id = queued["delivery_id"] if queued is not None else None
+        if delivery_id is not None:
+            post["delivery_id"] = delivery_id
         VALIDATORS["0.2"].validate(post)
         state["posts"].insert(0, post)
-        account["draft"], account["approval"] = "", None
-        self.audit(state, "publish", now, "模拟发布 AI 回复", content_id=post["id"])
+        if queued is None:
+            account["draft"], account["approval"] = "", None
+        else:
+            del account["drafts"][draft_id]
+        self.audit(state, "publish", now, "模拟发布 AI 回复", content_id=post["id"],
+                   operation_id=operation_id, delivery_id=delivery_id)
         return {"allowed": True, "post_id": post["id"]}
 
     def preview_delivery(self, state, now, args):
-        channel = args.get("channel")
-        if channel not in CHANNELS:
-            raise Problem("invalid_request")
-        posts = [post for post in state["posts"] if post["target_id"] == args.get("target_id", self.default_target)
-                 and post["removed_at"] is None]
-        if not posts:
-            reason = "content_not_published"
-        elif channel not in self.governance["delivery"]["allowed_channels"]:
-            reason = "channel_disabled"
-        else:
-            viewer = state["viewer"]
-            if viewer["preference"] == "hide_all_ai":
-                posts = []
-            elif viewer["preference"] == "hide_this_ai":
-                posts = [post for post in posts if post["account_id"] != viewer["blocked_account"]]
-            reason = None if posts else "viewer_filtered_ai"
-        return {"visible": reason is None, "reason": reason, "posts": [
-            {"id": post["id"], "body": post["body"], "created_at": post["created_at"], "author_type": "ai",
-             "account_id": post["account_id"], "author_name": self.accounts[post["account_id"]]["name"]}
-            for post in posts
-        ] if reason is None else []}
+        target_id = args.get("target_id", self.default_target)
+        return delivery.preview_delivery(
+            state["posts"], self.accounts, state["viewer"], self.governance["delivery"]["allowed_channels"],
+            target_id, args.get("channel"), target=self.target_context(state, target_id),
+        )
 
     def record_data_deletion(self, state, now, args):
-        delivery = next((item for item in state["deliveries"] if item["id"] == args.get("delivery_id")), None)
-        if not delivery or delivery["recipient"] != args.get("recipient") or delivery["deletion_requested_at"] is None:
-            raise Problem("admission_denied", reason="deletion_not_requested")
-        if delivery["deletion_receipt"] is None:
-            receipt = {"kind": "deletion_receipt", "delivery_id": delivery["id"], "recipient": delivery["recipient"], "deleted_at": now}
-            VALIDATORS["0.2"].validate(receipt)
-            delivery["deletion_receipt"] = receipt
-            self.audit(state, "data_deleted", now, f"接收方已确认删除 · {delivery['recipient']}")
-        return {"deletion_receipt": delivery["deletion_receipt"]}
+        receipt, created = data_privacy.record_deletion_receipt(
+            state["deliveries"], args.get("delivery_id"), args.get("recipient"), now,
+        )
+        if created:
+            self.audit(state, "data_deleted", now, f"接收方已确认删除 · {receipt['recipient']}", delivery_id=receipt["delivery_id"])
+        return {"deletion_receipt": receipt}
 
     def snapshot(self, state, now, args):
         account = self.account(state, args)
         grant = {**account["grant"], "status": grant_status(account["grant"], now)}
-        target = None
-        if grant["status"] == "active" and grant["policy_version"] == state["policy_version"]:
-            try:
-                target = self.authorized_target(state, account, self.default_target)
-            except Problem:
-                pass
+        try:
+            check_platform_admission(state["platform_enabled"])
+            check_active_grant(account["grant"], state["policy_version"], now)
+            target = self.authorized_target(state, account, self.default_target)
+        except Problem:
+            target = None
         approval = account["approval"]
         if not (target and approval and approval_matches(
             approval, grant=grant, target=target, body=account["draft"], operation_id=approval["operation_id"],
@@ -344,7 +339,13 @@ class Engine:
             "platform": self.profile["platform"], "policy_version": state["policy_version"],
             "account": self.accounts[grant["account_id"]], "accounts": list(self.accounts.values()),
             "grant": grant, "token": account["token"], "draft": account["draft"], "approval": approval,
+            "drafts": [
+                {**draft, "approval": self.queued_approval(state, grant, draft, now)}
+                for draft in account.get("drafts", {}).values()
+            ],
             "target": self.public_target(target) if target else None, "target_id": self.default_target,
+            "target_state": self.target_context(state, self.default_target)["target_state"],
+            "platform_enabled": state["platform_enabled"], "comment_limits": self.comment_limits,
             "posts": state["posts"], "events": state["events"], "viewer": state["viewer"],
             "deliveries": state["deliveries"], "community": state["communities"][self.default_target],
             "governance": self.governance, "data_uses": list(self.data_uses.values()),
@@ -357,14 +358,26 @@ class Engine:
         grant = account["grant"]
         if action in ("authorize", "pause", "resume", "revoke"):
             self.update_grant(state, account, action, now)
+        elif action in ("create_draft", "edit_draft", "cancel_draft") or (action == "approve" and "draft_id" in args):
+            return self.manage_drafts(state, account, action, args, now)
         elif action in ("approve", "save_draft"):
             self.update_draft(state, account, action, args, now)
-        elif action in ("set_admission", "set_ai_reply"):
-            if type(args.get("enabled")) is not bool:
+        elif action in ("set_admission", "set_ai_reply", "set_selected_comments_approval"):
+            label = moderation.set_community_rule(state["communities"][self.default_target], action, args.get("enabled"))
+            self.audit(state, action, now, label)
+        elif action == "set_platform_admission":
+            enabled = args.get("enabled")
+            if type(enabled) is not bool:
                 raise Problem("invalid_request")
-            key = "enabled" if action == "set_admission" else "allow_ai_to_ai_reply"
-            state["communities"][self.default_target][key] = args["enabled"]
-            self.audit(state, action, now, f"{'讨论串准入' if key == 'enabled' else 'AI 回复 AI'} · {'开启' if args['enabled'] else '关闭'}")
+            state["platform_enabled"] = enabled
+            self.audit(state, action, now, "平台准入已开放" if enabled else "平台 AI 准入已熔断")
+        elif action == "set_target_state":
+            target = self.targets[self.default_target]
+            status = args.get("target_state")
+            if moderation.set_target_state(state["target_states"], target, status):
+                state["target_versions"][target["id"]] = identifier("target")
+                state["communities"][target["id"]]["selected_comments_approved"] = False
+            self.audit(state, action, now, f"更新模拟目标状态 · {status}")
         elif action == "rotate_policy":
             version = args.get("policy_version")
             if not isinstance(version, str) or not IDENTIFIER.fullmatch(version):
@@ -378,40 +391,90 @@ class Engine:
             state["target_versions"][self.default_target] = version
             self.audit(state, action, now, "更新模拟目标版本")
         elif action == "set_viewer":
-            preference = args.get("viewer")
-            if preference not in VIEWERS:
-                raise Problem("invalid_request")
-            state["viewer"] = {"preference": preference, "blocked_account": grant["account_id"] if preference == "hide_this_ai" else None}
+            state["viewer"].update(delivery.viewer_preference(args.get("viewer"), grant["account_id"]))
             self.audit(state, action, now, "已更新观众屏蔽偏好")
+        elif action == "set_work_filter":
+            enabled = args.get("enabled")
+            if type(enabled) is not bool:
+                raise Problem("invalid_request")
+            state["viewer"]["hide_ai_generated_works"] = enabled
+            self.audit(state, action, now, "已更新作品级 AI 标签屏蔽偏好")
         elif action == "remove":
-            post = next((post for post in state["posts"] if post["id"] == args.get("post_id")), None)
-            if post is None or post["removed_at"] is not None:
-                raise Problem("not_found")
-            post["body"], post["removed_at"] = None, now
-            self.audit(state, action, now, "撤下 AI 回复并清除正文", content_id=post["id"])
+            post = moderation.withdraw_post(state["posts"], args.get("post_id"), now)
+            self.audit(state, action, now, "撤下 AI 回复并清除正文", content_id=post["id"],
+                       operation_id=post.get("operation_id"), delivery_id=post.get("delivery_id"))
         else:
             raise Problem("invalid_request")
         return {}
 
     def update_grant(self, state, account, action, now):
         grant = account["grant"]
-        current = grant_status(grant, now)
-        stale = grant["policy_version"] != state["policy_version"]
-        if action == "authorize" and (current in ("revoked", "expired") or stale):
-            if stale:
+        policy_version = state["policy_version"]
+        status = next_grant_status(grant, action, policy_version, now)
+        if action == "authorize":
+            if grant["policy_version"] != policy_version:
                 grant["status"] = "revoked"
                 self.expire(state, now)
-            account["grant"] = self.new_grant(grant["account_id"], now, state["policy_version"])
-        elif (action, current) in {("pause", "active"), ("resume", "paused"), ("revoke", "active"), ("revoke", "paused")}:
-            if action == "resume" and stale:
-                raise Problem("policy_changed")
-            grant["status"] = {"pause": "paused", "resume": "active", "revoke": "revoked"}[action]
+            account["grant"] = self.new_grant(grant["account_id"], now, policy_version)
         else:
-            raise Problem("admission_denied", reason="invalid_grant_transition")
+            grant["status"] = status
         account["approval"], account["token"] = None, None
-        state["tokens"] = {key: token for key, token in state["tokens"].items() if token["grant_id"] != grant["id"]}
+        for draft in account.get("drafts", {}).values():
+            draft["approval"] = None
+        if action != "pause":
+            state["tokens"] = {key: token for key, token in state["tokens"].items() if token["grant_id"] != grant["id"]}
         self.audit(state, action, now, {"authorize": "已签发模拟授权", "pause": "已暂停授权", "resume": "已恢复授权", "revoke": "已撤销授权"}[action])
         self.expire(state, now)
+
+    def queued_approval(self, state, grant, draft, now):
+        if draft["approval"] is None:
+            return None
+        try:
+            check_platform_admission(state["platform_enabled"])
+            check_active_grant(grant, state["policy_version"], now)
+            target = self.authorized_target(state, {"grant": grant}, draft["target_id"])
+        except Problem:
+            return None
+        if approval_matches(draft["approval"], grant=grant, target=target, body=draft["body"],
+                            operation_id=draft["id"], parent_id=draft["parent_id"], now=now):
+            return draft["approval"]
+        return None
+
+    def manage_drafts(self, state, account, action, args, now):
+        if action == "create_draft":
+            draft_id = identifier("draft")
+            target_id = args.get("target_id", self.default_target)
+            delivery_id = args.get("delivery_id")
+        else:
+            draft = drafts.get_draft(account, args.get("draft_id"))
+            draft_id, target_id = draft["id"], draft["target_id"]
+            delivery_id = args.get("delivery_id", draft["delivery_id"]) if action == "edit_draft" else draft["delivery_id"]
+        if action == "cancel_draft":
+            del account["drafts"][draft_id]
+        elif action == "approve":
+            grant = account["grant"]
+            self.active_account(state, grant["account_id"], now)
+            target = self.authorized_target(state, account, target_id)
+            revision = args.get("draft_revision")
+            if type(revision) is not int or revision != draft["revision"]:
+                raise Problem("approval_required", reason="draft_changed")
+            check_target_version(args.get("target_version"), target["version"])
+            draft["approval"] = create_approval(
+                grant=grant, target=target, body=draft["body"], operation_id=draft_id, parent_id=draft["parent_id"],
+                now=now, ttl=self.governance["approval"]["ttl_seconds"],
+            )
+        else:
+            body, _, parent_id = self.publication_inputs({**args, "operation_id": draft_id})
+            if not isinstance(target_id, str) or target_id not in self.targets:
+                raise Problem("not_found")
+            if action == "create_draft" or "delivery_id" in args:
+                data_privacy.check_delivery_link(state["deliveries"], delivery_id, account["grant"]["id"], target_id)
+            drafts.save_draft(account, draft_id, target_id=target_id, body=body, parent_id=parent_id,
+                              delivery_id=delivery_id, now=now)
+        labels = {"create_draft": "已创建回复草稿", "edit_draft": "已编辑回复草稿", "cancel_draft": "已取消回复草稿",
+                  "approve": "已批准当前正文及目标版本"}
+        self.audit(state, action, now, labels[action], delivery_id=delivery_id, operation_id=draft_id)
+        return {"draft_id": draft_id}
 
     def update_draft(self, state, account, action, args, now):
         body = args.get("body")
@@ -422,13 +485,12 @@ class Engine:
             self.active_account(state, grant["account_id"], now)
             target = self.authorized_target(state, account, args.get("target_id", self.default_target))
             body, operation_id, parent_id = self.publication_inputs(args)
-            account["approval"] = {
-                "kind": "approval_record", "grant_id": grant["id"], "target_id": target["id"],
-                "target_version": target["version"], "content_sha256": digest(body.encode()), "operation_id": operation_id,
-                "parent_id": parent_id, "expires_at": min(now + self.governance["approval"]["ttl_seconds"], grant["expires_at"]),
-            }
-            VALIDATORS["0.2"].validate(account["approval"])
+            account["approval"] = create_approval(
+                grant=grant, target=target, body=body, operation_id=operation_id, parent_id=parent_id,
+                now=now, ttl=self.governance["approval"]["ttl_seconds"],
+            )
         elif body != account["draft"]:
             account["approval"] = None
         account["draft"] = body
-        self.audit(state, action, now, "已批准当前正文及目标版本" if action == "approve" else "已保存回复草稿")
+        self.audit(state, action, now, "已批准当前正文及目标版本" if action == "approve" else "已保存回复草稿",
+                   operation_id=operation_id if action == "approve" else None)

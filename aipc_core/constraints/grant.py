@@ -1,0 +1,83 @@
+"""Grant lifecycle and admission checks for protected actions."""
+
+from ..errors import Problem
+
+
+TARGET_STATES = ("public", "self_only", "comments_disabled", "selected_comments")
+
+
+def check_platform_admission(enabled):
+    if not enabled:
+        raise Problem("admission_denied", reason="platform_stopped", level="platform")
+
+
+def new_grant(grant_id, account_id, now, policy_version, resource, data_uses):
+    return {
+        "id": grant_id, "account_id": account_id, "status": "active", "issued_at": now,
+        "expires_at": now + 86400, "policy_version": policy_version,
+        "resources": [resource], "data_uses": list(data_uses),
+    }
+
+
+def grant_status(grant, now):
+    if grant["status"] != "revoked" and now >= grant["expires_at"]:
+        return "expired"
+    return grant["status"]
+
+
+def check_active_grant(grant, policy_version, now):
+    if grant["policy_version"] != policy_version:
+        raise Problem("policy_changed")
+    status = grant_status(grant, now)
+    if status == "paused":
+        raise Problem("admission_denied", reason="account_paused", level="account")
+    if status != "active":
+        raise Problem("admission_denied", reason="grant_not_active")
+
+
+def next_grant_status(grant, action, policy_version, now):
+    current = grant_status(grant, now)
+    stale = grant["policy_version"] != policy_version
+    if action == "authorize" and (current in ("revoked", "expired") or stale):
+        return "active"
+    if action == "pause" and current == "active":
+        return "paused"
+    if action == "resume" and current == "paused":
+        if stale:
+            raise Problem("policy_changed")
+        return "active"
+    if action == "revoke" and current in ("active", "paused"):
+        return "revoked"
+    raise Problem("admission_denied", reason="invalid_grant_transition")
+
+
+def check_target_scope(grant, target, community):
+    if not target or target["resource"] not in grant["resources"]:
+        raise Problem("admission_denied", reason="target_out_of_scope")
+    status = target.get("target_state", "public" if target["public"] else "self_only")
+    if status == "self_only" or not target["public"]:
+        raise Problem("admission_denied", reason="target_self_only", level="target")
+    if status == "comments_disabled":
+        raise Problem("admission_denied", reason="target_comments_disabled", level="target")
+    if status == "selected_comments" and not (community and community.get("selected_comments_approved")):
+        raise Problem("admission_denied", reason="target_selected_comments", level="target")
+    if status not in TARGET_STATES:
+        raise Problem("authorization_unavailable", reason="target_state_unknown")
+    if not community or not community["enabled"]:
+        raise Problem("admission_denied", reason="community_closed", level="target")
+
+
+def check_reply_target(posts, target, parent_id, community, *, visible_comments=None):
+    author_type = target.get("author_type")
+    if parent_id:
+        if visible_comments is None:
+            visible_comments = [
+                {"id": post["id"], "author_type": "ai"} for post in posts
+                if post["target_id"] == target["id"] and not post["removed_at"]
+            ]
+        parent = next((item for item in visible_comments if item["id"] == parent_id), None)
+        if parent is None:
+            raise Problem("admission_denied", reason="parent_unavailable")
+        author_type = parent["author_type"]
+    if author_type == "ai" and not community["allow_ai_to_ai_reply"]:
+        raise Problem("ai_reply_denied")

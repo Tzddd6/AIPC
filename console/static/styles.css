@@ -234,6 +234,13 @@ dialog p { color: var(--muted); margin-top: 7px; }
 .moderation-controls { display: grid; gap: 8px; }
 .moderation-controls label { display: flex; align-items: center; gap: 8px; font-size: .92rem; }
 .moderation-controls input { width: 17px; height: 17px; accent-color: var(--teal); }
+.draft-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
+.draft-tools select, .draft-tools input { min-width: 0; max-width: 100%; }
+.option-toggle { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: .92rem; }
+.option-toggle input { accent-color: var(--teal); }
+.event-link { display: block; overflow-wrap: anywhere; color: var(--muted); font-size: .79rem; }
+.preview-work { margin: 0 0 8px; font-weight: 650; }
+.draft-tools[hidden], .option-toggle[hidden], .moderation-controls label[hidden] { display: none; }
 .shared-quota { margin: 11px 0 4px; }
 .data-controls { display: flex; gap: 8px; margin-bottom: 6px; }
 .data-controls select { min-width: 0; }

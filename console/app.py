@@ -70,12 +70,19 @@ class Backend:
         target = self.profile["target"]
         if action == "issue_token":
             return await self.issue(snapshot, command.get("ttl", 300))
+        if action == "list_comments":
+            args = {"target_id": target["id"], "purpose": command.get("purpose", "task_execution"),
+                    "recipient": command.get("recipient"), "cursor": command.get("cursor"),
+                    "page_size": command.get("page_size", 2)}
+            return await self.protected("aipc_list_comments", snapshot, args)
         if action in ("read", "publish", "preview_publish"):
             if action == "read":
                 args = {"target_id": target["id"], "data_category": "public_thread_text",
                         "purpose": command.get("purpose", "task_execution"), "recipient": command.get("recipient")}
                 return await self.protected("aipc_read_target", snapshot, args)
             args = {key: command.get(key) for key in ("body", "operation_id", "parent_id")}
+            if "draft_id" in command:
+                args["draft_id"] = command["draft_id"]
             current_target = snapshot["target"] or target
             args.update(target_id=current_target["id"], target_version=command.get("target_version", current_target["version"]))
             return await self.protected("aipc_publish" if action == "publish" else "aipc_preview_publish", snapshot, args)
@@ -136,9 +143,13 @@ async def handle(request: Request):
             return json_response(await backend.action(account, command))
         if request.url.path == "/api/preview":
             return json_response(await backend.call("aipc_preview_delivery", {"channel": request.query_params.get("channel", "thread")}))
+        if request.url.path == "/api/audit":
+            args = {key: request.query_params[key] for key in ("operation_id", "delivery_id") if key in request.query_params}
+            return json_response(await backend.call("aipc_query_audit", args))
         snapshot = await backend.call("aipc_snapshot", account)
         return json_response({
             **snapshot, "connector_connected": True, "skill_verified": True,
+            "capabilities": backend.profile["capabilities"],
             "platforms": [item.profile["platform"] for item in backends.values()],
         })
     except Problem as error:
@@ -153,6 +164,7 @@ app = Starlette(
     routes=[
         Route("/api/state", handle),
         Route("/api/preview", handle),
+        Route("/api/audit", handle),
         Route("/api/action", handle, methods=["POST"]),
         Mount("/", StaticFiles(directory=HERE / "static", html=True)),
     ],
