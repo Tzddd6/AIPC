@@ -27,3 +27,14 @@ jobs:
         run: python -m tests.conformance
       - name: Run account console end-to-end
         run: python -m unittest discover -s console -p test_console.py -v
+
+  required:
+    name: AIPC CI
+    needs: acceptance
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all Python acceptance jobs to succeed
+        env:
+          ACCEPTANCE_RESULT: ${{ needs.acceptance.result }}
+        run: test "$ACCEPTANCE_RESULT" = success

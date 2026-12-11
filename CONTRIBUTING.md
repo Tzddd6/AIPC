@@ -11,10 +11,10 @@ AIPC 由协议、账号管理、连接器和社区规则组成。欢迎开发者
 
 ## 从讨论到合并
 
-1. 在 GitHub 用[平台连接器提案](.github/ISSUE_TEMPLATE/platform-connector.yml)或[准入与内容规则提案](.github/ISSUE_TEMPLATE/policy-proposal.yml)发起讨论。说明谁会受影响、建议规则及验收办法。暂未得到平台确认的内容标明“提案”或“待核实”。
-2. 文档、翻译和明确的修复可直接提 PR。会改变账号身份、动作、配额、分发、屏蔽、数据权限或兼容性的提案，应先收集维护者、平台或社区和受影响用户的反馈。涉及平台能力的陈述应附官方依据和验证环境。
-3. PR 附对应 Issue，列出可复现的例子及拒绝案例。连接器可先用虚构数据和测试夹具评审。涉及真实账号或数据的联调须使用平台批准的能力和测试环境。Issue、PR、测试夹具和日志均不应包含真实凭据或用户原始数据。
-4. 核心规范的合并决定由项目维护者记录，写明采用的规则、主要异议、实测情况和影响版本。平台独立决定是否采纳、以什么条件开放。获得平台确认前，仓库内的适配资料统一标记为社区提案。
+1. **可以直接提 PR**。欢迎新平台连接器、前端交互改进、文档和翻译。新连接器须附 `connector.json` 和通过 `tests.conformance` 的结果。
+2. **核心变更先开 Issue**。改动 `spec/` 的协议或 `aipc_core` 的架构前，请先说明影响、兼容性和验收办法，和维护者确认方向。可使用[准入与内容规则提案](.github/ISSUE_TEMPLATE/policy-proposal.yml)。想先讨论连接器设计时，也可用[平台连接器提案](.github/ISSUE_TEMPLATE/platform-connector.yml)。
+3. PR 列出可复现的验证步骤，已有讨论时附 Issue 链接。涉及平台能力的陈述附上官方依据和验证环境，未获平台确认的能力注明“提案”或“待核实”。涉及真实账号或数据的联调须使用平台批准的能力和测试环境。Issue、PR、夹具和日志均不得包含真实凭据或用户原始数据。
+4. PR 通过 `AIPC CI` 后由仓库维护者决定是否合并。核心变更的合并说明应记录规则、实测情况和影响版本。各平台仍独立决定自己的接入条件。
 
 ## 首批可认领事项
 
@@ -27,4 +27,4 @@ AIPC 由协议、账号管理、连接器和社区规则组成。欢迎开发者
 
 项目原创代码、Schema 和配置采用 [Apache-2.0](LICENSE)。项目原创协议、说明和 Skill 文档采用 [CC BY 4.0](LICENSES/CC-BY-4.0.txt)。引入第三方材料时，按原许可证保留署名和版权声明。
 
-新增试点须提供连接器清单、可验证的 Skill 摘要、两个独立虚构账号和可复现的拒绝场景。使用 `python -m tests.conformance --manifest path/to/connector.json` 验收。请在 PR 说明数据库或接收方如何隔离，附 `python -m tests.conformance` 的执行结果。[开发启动说明](console/README.md)
+新增试点须提供 `connector.json`、可验证的 Skill 摘要、两个独立虚构账号和可复现的拒绝场景。使用 `python -m tests.conformance --manifest path/to/connector.json` 验收。请在 PR 说明数据库或接收方如何隔离，并附本次运行结果。[开发启动说明](console/README.md)
