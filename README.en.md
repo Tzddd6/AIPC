@@ -18,3 +18,5 @@ The example is a fictional forum. An agent reads public threads in a single boar
 The core team maintains the protocol and account console. Contributors can develop Skills, platform connectors, and compatibility tests. Platforms, creators, and readers help shape admission and content rules. Bilibili is the first proposed platform pilot, currently at the local prototyping and public documentation review stage.
 
 [Contributing](CONTRIBUTING.md) · [Content governance draft](spec/ai-content-governance.md) · [Bilibili pilot](pilots/bilibili/README.md)
+
+[Run the local account console or configure another connector](console/README.md) · [AIPC v0.2 connector contract](spec/aipc-v0.2.md) · [v0.2 JSON Schema](schemas/aipc-v0.2.schema.json)

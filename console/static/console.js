@@ -3,13 +3,16 @@ const draft = $("#draft");
 const viewer = $("#viewer");
 const grantButton = $("#grant-button");
 const draftButtons = [...document.querySelectorAll("[data-action]")];
-const channelButtons = [...document.querySelectorAll("[data-channel]")];
+const channelLabels = {
+  thread: "原讨论页", search: "搜索", recommendation: "推荐流", hot_list: "热榜",
+  notification: "通知", direct_message: "私信", cross_community: "跨社区",
+};
 const dateFormat = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
 });
 
 let state;
-let channel = "thread";
+let channel;
 let busy = false;
 let previewSequence = 0;
 let noticeTimer;
@@ -90,12 +93,12 @@ function renderQuotas() {
   const list = $("#quota-list");
   list.replaceChildren();
   for (const quota of state.quotas) {
-    const full = quota.used >= quota.limit;
+    const full = quota.used >= quota.max_posts;
     const row = node("div", "quota-row");
     const heading = node("div", "quota-title");
-    heading.append(node("strong", "", quota.label), node("span", full ? "full" : "", quota.used + " / " + quota.limit));
+    heading.append(node("strong", "", quota.label), node("span", full ? "full" : "", quota.used + " / " + quota.max_posts));
     const meter = node("progress", full ? "quota-progress full" : "quota-progress");
-    meter.max = quota.limit;
+    meter.max = quota.max_posts;
     meter.value = quota.used;
     meter.setAttribute("aria-label", quota.label);
     row.append(heading, meter);
@@ -130,11 +133,23 @@ function renderEvents() {
   const list = $("#event-list");
   list.replaceChildren();
   for (const event of state.events) {
-    const row = node("li", event.kind === "denied" ? "event-denied" : "");
-    row.append(icon(event.kind === "authorize" || event.kind === "revoke" ? "lock" : "log"),
+    const row = node("li", event.action === "denied" ? "event-denied" : "");
+    row.append(icon(event.action === "authorize" || event.action === "revoke" ? "lock" : "log"),
       node("span", "", event.label), timestamp(event.at));
     list.append(row);
   }
+}
+
+function renderChannels() {
+  const options = state.governance.delivery.preview_channels;
+  if (!options.includes(channel)) channel = options[0];
+  $("#channels").replaceChildren(...options.map((value) => {
+    const button = node("button", value === channel ? "channel active" : "channel", channelLabels[value]);
+    button.type = "button";
+    button.dataset.channel = value;
+    button.setAttribute("aria-pressed", String(value === channel));
+    return button;
+  }));
 }
 
 function renderState(useStoredDraft) {
@@ -150,12 +165,17 @@ function renderState(useStoredDraft) {
   $("#account-name").textContent = state.account.name;
   $("#account-id").textContent = "@" + state.account.id;
   $("#controller").textContent = state.account.controller;
+  $("#controller-avatar").textContent = Array.from(state.account.controller)[0];
+  $("#controller-avatar").setAttribute("aria-label", state.account.controller);
+  $("#platform-name").textContent = state.platform.name;
+  document.title = "AIPC · " + state.platform.name;
   $("#grant-id").textContent = state.grant.id;
   $("#grant-expiry").textContent = date(state.grant.expires_at);
-  $("#submission-title").textContent = state.submission?.title ?? (active ? "样例稿件暂不可用" : "已停止读取样例稿件");
-  $("#submission-meta").textContent = state.submission?.submission_id ?? (active ? "本地 MCP 暂未返回稿件" : "重新授权后可读取");
+  $("#target-title").textContent = state.target?.title ?? (active ? "样例内容暂不可用" : "已停止读取样例内容");
+  $("#target-meta").textContent = state.target?.id ?? (active ? "本地 MCP 暂未返回目标" : "重新授权后可读取");
   if (useStoredDraft) draft.value = state.draft;
   viewer.value = state.viewer;
+  renderChannels();
   renderQuotas();
   renderPosts();
   renderEvents();
@@ -204,7 +224,7 @@ async function load(useStoredDraft = false) {
 
 function messageFor(error) {
   if (error.message === "rate_limited") {
-    const quota = state?.quotas.find((item) => item.key === error.details.limit_scope);
+    const quota = state?.quotas.find((item) => item.id === error.details.limit_id);
     return quota?.retry_at
       ? "已达到" + quota.label + "的额度。该窗口将在 " + date(quota.retry_at) + " 释放。"
       : "已达到发帖额度，请查看滚动窗口。";
@@ -212,6 +232,7 @@ function messageFor(error) {
   return {
     grant_not_active: "当前授权无效，请重新授权。",
     approval_required: "正文、目标或审批状态已变化，请重新批准。",
+    target_changed: "目标版本已变化，请重新批准当前草稿。",
     invalid_draft: "请输入 1 至 500 字的回复草稿。",
     post_unavailable: "回复已撤下或不可用。",
     connector_unavailable: "本地 MCP 未连接，请刷新后重试。",
@@ -286,17 +307,17 @@ $("#post-list").addEventListener("click", (event) => {
     {action: "remove", post_id: postId}, "确认撤下");
 });
 viewer.addEventListener("change", () => { void change({action: "set_viewer", viewer: viewer.value}); });
-for (const button of channelButtons) {
-  button.addEventListener("click", () => {
-    channel = button.dataset.channel;
-    for (const option of channelButtons) {
-      const selected = option === button;
-      option.classList.toggle("active", selected);
-      option.setAttribute("aria-pressed", String(selected));
-    }
-    void refreshPreview();
-  });
-}
+$("#channels").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-channel]");
+  if (!button) return;
+  channel = button.dataset.channel;
+  for (const option of $("#channels").querySelectorAll("button")) {
+    const selected = option === button;
+    option.classList.toggle("active", selected);
+    option.setAttribute("aria-pressed", String(selected));
+  }
+  void refreshPreview();
+});
 $("#refresh").addEventListener("click", async () => {
   busy = true;
   renderControls();

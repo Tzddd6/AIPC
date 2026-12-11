@@ -1,4 +1,4 @@
-"""Loopback-only account console for the fictional Bilibili pilot."""
+"""Loopback-only account console for AIPC simulation connectors."""
 
 import asyncio
 from contextlib import asynccontextmanager
@@ -13,6 +13,7 @@ from tempfile import NamedTemporaryFile
 from time import time
 from uuid import uuid4
 
+from jsonschema import Draft202012Validator
 from mcp import Client, StdioServerParameters
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -24,16 +25,12 @@ from starlette.staticfiles import StaticFiles
 
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_STATE = HERE.parents[2] / ".aipc-local" / "account-console.json"
-ACCOUNT = {"id": "demo-ai-assistant", "name": "互助投稿助手", "controller": "小林 · 模拟 UP 主"}
-TARGET_VERSION = "demo-thread-v1"
-CHANNELS = ("thread", "search", "recommendation", "hot_list", "notification", "direct_message", "cross_community")
+DEFAULT_CONFIG = HERE / "connector.json"
+STATE_DIR = HERE.parent / ".aipc-local"
+SCHEMA = json.loads((HERE.parent / "schemas" / "aipc-v0.2.schema.json").read_text(encoding="utf-8"))
+VALIDATOR = Draft202012Validator(SCHEMA)
+CHANNELS = SCHEMA["$defs"]["channel"]["enum"]
 PREFERENCES = ("show", "hide_this_ai", "hide_all_ai")
-WINDOWS = (
-    ("account_per_10_minutes", "10 分钟内", 600),
-    ("account_per_24_hours", "24 小时内", 86400),
-    ("account_per_thread_per_24_hours", "同一讨论串 · 24 小时", 86400),
-)
 log = logging.getLogger(__name__)
 
 
@@ -41,21 +38,39 @@ def new_grant(now):
     return {"id": f"grant-{uuid4().hex[:8]}", "status": "active", "issued_at": now, "expires_at": now + 86400}
 
 
-def initial_state(target, now):
+def initial_state(context, now):
     return {
+        "context": context,
         "grant": new_grant(now),
         "draft": "感谢分享！如果想试用社区助手，可以先查看这条讨论里的 AIPC 准入说明。",
         "approval": None,
         "posts": [{
+            "kind": "content_record",
             "id": "demo-reply-001",
-            "target": target,
+            "target_id": context["target_id"],
             "body": "欢迎来到试点讨论。你可以在右侧切换查看偏好，观察这条 AI 回复如何显示。",
             "created_at": now - 90000,
             "removed_at": None,
         }],
         "viewer": "show",
-        "events": [{"kind": "authorize", "at": now, "label": "为模拟账号签发授权"}],
+        "events": [{"kind": "audit_record", "action": "authorize", "at": now, "label": "为模拟账号签发授权"}],
     }
+
+
+def migrate_state(data, context, target_version):
+    data["context"] = context
+    approval = data["approval"]
+    if approval:
+        approval["kind"] = "approval_record"
+        approval["target_id"] = approval.pop("target")
+    for post in data["posts"]:
+        post["kind"] = "content_record"
+        post["target_id"] = post.pop("target")
+        if "operation_id" in post:
+            post["target_version"] = target_version
+    for event in data["events"]:
+        event["action"] = event["kind"]
+        event["kind"] = "audit_record"
 
 
 def save_state(path, state):
@@ -79,29 +94,28 @@ def active_status(grant, now):
 
 def counts(posts, target, limits, now):
     rows = []
-    for key, label, seconds in WINDOWS:
+    for window in limits:
+        seconds = window["window_seconds"]
         stamps = sorted(
             post["created_at"] for post in posts
             if now - seconds < post["created_at"] <= now
-            and (key != "account_per_thread_per_24_hours" or post["target"] == target)
+            and (window["scope"] == "account" or post["target_id"] == target)
         )
-        limit = limits[key]
+        limit = window["max_posts"]
         rows.append({
-            "key": key,
-            "label": label,
-            "limit": limit,
+            **window,
             "used": len(stamps),
             "retry_at": stamps[-limit] + seconds if len(stamps) >= limit else None,
         })
     return rows
 
 
-def approval_matches(approval, body, grant, target, now):
+def approval_matches(approval, body, grant, target, version, now):
     return bool(
         approval
         and approval["grant_id"] == grant["id"]
-        and approval["target"] == target
-        and approval["target_version"] == TARGET_VERSION
+        and approval["target_id"] == target
+        and approval["target_version"] == version
         and approval["content_sha256"] == sha256(body.encode("utf-8")).hexdigest()
         and now < approval["expires_at"]
     )
@@ -115,15 +129,24 @@ class Rejected(Exception):
 
 
 class Console:
-    def __init__(self, client, status, path):
+    def __init__(self, client, status, path, context, migrate_legacy=False):
         self.client = client
         self.path = path
-        self.limits = status["reply_limits"]
-        self.channels = status["open_delivery_channels"]
-        self.target = status["demo_submission_id"]
+        self.profile = status
+        self.governance = status["governance"]
+        self.limits = self.governance["rate_limits"]
+        self.target = status["target"]["id"]
+        self.target_version = status["target"]["version"]
         self.lock = asyncio.Lock()
-        self.data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else initial_state(self.target, time())
-        if not path.exists():
+        if path.exists():
+            self.data = json.loads(path.read_text(encoding="utf-8"))
+            if "context" not in self.data and migrate_legacy:
+                migrate_state(self.data, context, self.target_version)
+                save_state(path, self.data)
+            if self.data.get("context") != context:
+                raise ValueError("The selected state file belongs to another connector profile.")
+        else:
+            self.data = initial_state(context, time())
             save_state(path, self.data)
 
     async def tool(self, name, **arguments):
@@ -137,8 +160,23 @@ class Console:
             log.exception("Local MCP request failed: %s", name)
         raise Rejected("connector_unavailable", 503)
 
-    def commit(self, data, kind, label, now):
-        data["events"] = ([{"kind": kind, "at": now, "label": label}] + data["events"])[:30]
+    async def read_target(self, status):
+        read = await self.tool("aipc_read_target", target_id=self.target, grant_status=status)
+        if read.get("allowed") is False:
+            return None
+        target = read.get("target")
+        if (read.get("allowed") is not True or not isinstance(target, dict) or target.get("id") != self.target
+                or not all(isinstance(target.get(field), str) for field in ("title", "version", "published_at"))):
+            raise Rejected("connector_unavailable", 503)
+        if status != "active":
+            raise Rejected("connector_unavailable", 503)
+        return target
+
+    def commit(self, data, action, label, now, *, content_id=None):
+        event = {"kind": "audit_record", "action": action, "at": now, "label": label}
+        if content_id is not None:
+            event["content_id"] = content_id
+        data["events"] = ([event] + data["events"])[:self.governance["retention"]["audit_max_entries"]]
         save_state(self.path, data)
         self.data = data
 
@@ -150,26 +188,26 @@ class Console:
             grant["status"] = active_status(grant, now)
             connected = True
             try:
-                read = await self.tool(
-                    "read_bilibili_demo_submission", submission_id=self.target, simulated_grant=grant["status"]
-                )
+                target = await self.read_target(grant["status"])
             except Rejected:
                 connected = False
-                read = {}
+                target = None
 
             approval = data["approval"]
             data["approval"] = (
                 {"expires_at": approval["expires_at"]}
-                if grant["status"] == "active" and approval_matches(approval, data["draft"], grant, self.target, now)
+                if target and grant["status"] == "active"
+                and approval_matches(approval, data["draft"], grant, self.target, target["version"], now)
                 else None
             )
             return {
                 **data,
-                "account": ACCOUNT,
+                "platform": self.profile["platform"],
+                "account": self.profile["account"],
                 "connector_connected": connected,
-                "submission": read.get("submission"),
+                "target": target,
                 "quotas": counts(data["posts"], self.target, self.limits, now),
-                "open_channels": self.channels,
+                "governance": self.governance,
             }
 
     async def change(self, command):
@@ -204,14 +242,19 @@ class Console:
                 elif action == "approve":
                     if status != "active":
                         raise Rejected("grant_not_active")
+                    target = await self.read_target(status)
+                    if target is None:
+                        raise Rejected("outside_demo_scope", 403)
                     data["draft"] = body
                     data["approval"] = {
+                        "kind": "approval_record",
                         "grant_id": grant["id"],
-                        "target": self.target,
-                        "target_version": TARGET_VERSION,
+                        "target_id": self.target,
+                        "target_version": target["version"],
                         "content_sha256": sha256(body.encode("utf-8")).hexdigest(),
-                        "expires_at": now + 600,
+                        "expires_at": now + self.governance["approval"]["ttl_seconds"],
                     }
+                    VALIDATOR.validate(data["approval"])
                     label = "批准当前正文和目标讨论串"
                 else:
                     operation = command.get("operation_id")
@@ -224,30 +267,36 @@ class Console:
                             if existing["grant_id"] != grant["id"] or existing["content_sha256"] != body_hash:
                                 raise Rejected("operation_conflict")
                             return {"post_id": existing["id"], "replayed": True}
+                    target = await self.read_target(status) if status == "active" else None
+                    if status == "active" and target is None:
+                        raise Rejected("outside_demo_scope", 403)
+                    version = target["version"] if target else self.target_version
                     usage = counts(data["posts"], self.target, self.limits, now)
                     outcome = await self.tool(
-                        "preview_bilibili_demo_publish",
-                        simulated_grant=status,
-                        approved=approval_matches(data["approval"], body, grant, self.target, now),
-                        used_10_minutes=usage[0]["used"],
-                        used_24_hours=usage[1]["used"],
-                        used_for_thread_24_hours=usage[2]["used"],
+                        "aipc_preview_publish",
+                        grant_status=status, target_id=self.target, target_version=version,
+                        approved=approval_matches(data["approval"], body, grant, self.target, version, now),
+                        usage={row["id"]: row["used"] for row in usage},
                     )
-                    if not outcome["allowed"]:
-                        reason = outcome["reason"]
+                    if outcome.get("allowed") is not True:
+                        reason = outcome.get("reason", "connector_unavailable")
                         label = {"rate_limited": "达到发帖额度", "approval_required": "审批缺失或正文已修改",
-                                 "grant_not_active": "授权无效"}[reason]
+                                 "grant_not_active": "授权无效", "target_changed": "目标版本已变化",
+                                 "outside_demo_scope": "目标已超出模拟范围"}.get(reason, "连接器拒绝")
                         self.commit(data, "denied", f"发布被拒绝 · {label}", now)
                         raise Rejected(reason, 429 if reason == "rate_limited" else 403,
-                                       limit_scope=outcome.get("limit_scope"))
+                                       limit_id=outcome.get("limit_id"))
                     post = {
+                        "kind": "content_record",
                         "id": f"reply-{uuid4().hex[:10]}", "body": body, "created_at": now, "removed_at": None,
-                        "target": self.target, "operation_id": operation, "grant_id": grant["id"], "content_sha256": body_hash,
+                        "target_id": self.target, "target_version": version,
+                        "operation_id": operation, "grant_id": grant["id"], "content_sha256": body_hash,
                     }
+                    VALIDATOR.validate(post)
                     data["posts"].insert(0, post)
                     data["draft"] = ""
                     data["approval"] = None
-                    self.commit(data, action, "模拟发布 AI 回复", now)
+                    self.commit(data, action, "模拟发布 AI 回复", now, content_id=post["id"])
                     return {"post_id": post["id"]}
             elif action == "remove":
                 post = next((post for post in data["posts"] if post["id"] == command.get("post_id")), None)
@@ -255,7 +304,9 @@ class Console:
                     raise Rejected("post_unavailable", 404)
                 post["removed_at"] = now
                 post["body"] = None
-                label = "撤下 AI 回复并清除可见正文"
+                VALIDATOR.validate(post)
+                self.commit(data, action, "撤下 AI 回复并清除可见正文", now, content_id=post["id"])
+                return {}
             elif action == "set_viewer":
                 viewer = command.get("viewer")
                 if viewer not in PREFERENCES:
@@ -277,18 +328,22 @@ class Console:
             posts = self.data["posts"]
             content_state = "published" if any(post["removed_at"] is None for post in posts) else "removed"
             result = await self.tool(
-                "preview_bilibili_demo_delivery",
+                "aipc_preview_delivery",
                 channel=channel,
                 viewer=self.data["viewer"],
                 content_state=content_state,
             )
+            expected = (channel in self.governance["delivery"]["allowed_channels"]
+                        and self.data["viewer"] == "show" and content_state == "published")
+            if result.get("visible") is not expected:
+                raise Rejected("connector_unavailable", 503)
             return {
-                "visible": result["visible"],
+                "visible": expected,
                 "reason": result.get("reason"),
                 "posts": [
                     {"id": post["id"], "body": post["body"], "created_at": post["created_at"], "author_type": "ai"}
                     for post in posts if post["removed_at"] is None
-                ] if result["visible"] else [],
+                ] if expected else [],
             }
 
 
@@ -321,15 +376,28 @@ async def handle(request: Request):
 
 @asynccontextmanager
 async def lifespan(app):
-    params = StdioServerParameters(command=sys.executable, args=["-B", str(HERE.parent / "connector" / "server.py")])
-    async with Client(params) as client:
-        result = await client.call_tool("get_bilibili_pilot_status", {})
+    config_path = Path(os.environ.get("AIPC_CONNECTOR_CONFIG", str(DEFAULT_CONFIG))).resolve()
+    async with Client(connector_parameters(config_path)) as client:
+        result = await client.call_tool("aipc_status", {})
         status = result.structured_content
-        if result.is_error or not status or status.get("environment") != "simulation" or status.get("official_connection"):
-            raise RuntimeError("The Bilibili console requires the local simulation connector.")
-        path = Path(os.environ.get("AIPC_DEMO_STATE", str(DEFAULT_STATE)))
-        app.state.console = Console(client, status, path)
+        if result.is_error or not status or status.get("kind") != "connector_status":
+            raise RuntimeError("The connector could not provide aipc_status.")
+        VALIDATOR.validate(status)
+        windows = status["governance"]["rate_limits"]
+        if len({window["id"] for window in windows}) != len(windows):
+            raise ValueError("Connector rate limit IDs must be unique.")
+        context = {"platform_id": status["platform"]["id"], "account_id": status["account"]["id"], "target_id": status["target"]["id"]}
+        default = config_path == DEFAULT_CONFIG
+        profile_hash = sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()[:12]
+        filename = "account-console.json" if default else f"account-console-{profile_hash}.json"
+        path = Path(os.environ.get("AIPC_DEMO_STATE", str(STATE_DIR / filename)))
+        app.state.console = Console(client, status, path, context, migrate_legacy=default)
         yield
+
+
+def connector_parameters(config_path):
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+    return StdioServerParameters(command=config.get("command", sys.executable), args=config["args"], cwd=config_path.parent)
 
 
 app = Starlette(

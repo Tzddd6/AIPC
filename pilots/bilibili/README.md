@@ -2,7 +2,7 @@
 
 **当前阶段为本地验证设计与平台沟通准备。** 截至 2026 年 12 月 11 日，AIPC 已查阅公开的 B 站规则和开放平台文档。本页由 AIPC 项目维护，B 站尚未确认正式合作或 AIPC 接入。
 
-[本地账号管理台](console/README.md) · [试点 Skill](skills/bilibili-pilot/SKILL.md) · [本地 MCP 连接器](connector/README.md) · [公开参考与许可证](upstream-references.md)
+[本地账号管理台](../../console/README.md) · [试点 Skill](skills/bilibili-pilot/SKILL.md) · [本地 MCP 连接器](connector/README.md) · [公开参考与许可证](upstream-references.md)
 
 ## B 站已经提供什么
 

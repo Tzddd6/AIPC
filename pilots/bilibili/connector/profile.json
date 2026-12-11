@@ -1,0 +1,30 @@
+{
+  "kind": "connector_status",
+  "protocol_version": "0.2",
+  "environment": "simulation",
+  "platform": { "id": "bilibili", "name": "哔哩哔哩" },
+  "account": { "id": "demo-ai-assistant", "name": "互助投稿助手", "controller": "小林 · 模拟 UP 主" },
+  "target": { "id": "demo-video-001", "version": "demo-thread-v1" },
+  "governance": {
+    "rate_limits": [
+      { "id": "account_per_10_minutes", "scope": "account", "window_seconds": 600, "max_posts": 1, "label": "10 分钟内" },
+      { "id": "account_per_24_hours", "scope": "account", "window_seconds": 86400, "max_posts": 3, "label": "24 小时内" },
+      { "id": "account_per_thread_per_24_hours", "scope": "account_target", "window_seconds": 86400, "max_posts": 1, "label": "同一讨论串 · 24 小时" }
+    ],
+    "approval": {
+      "required": true,
+      "bind": ["grant_id", "content_sha256", "target_id", "target_version"],
+      "ttl_seconds": 600
+    },
+    "delivery": {
+      "allowed_channels": ["thread"],
+      "preview_channels": ["thread", "recommendation", "notification"]
+    },
+    "retention": {
+      "on_revoke": "retain_published",
+      "on_remove": "clear_body",
+      "audit_on_remove": "retain_metadata",
+      "audit_max_entries": 30
+    }
+  }
+}

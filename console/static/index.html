@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="AIPC 哔哩哔哩试点的本地账号管理和内容治理演示。">
-  <title>AIPC · 哔哩哔哩试点</title>
+  <meta name="description" content="AIPC 本地账号管理和内容治理演示。">
+  <title>AIPC · 本地账号管理</title>
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/console.js"></script>
 </head>
@@ -42,10 +42,10 @@
 
   <main id="overview">
     <header class="topbar">
-      <span class="breadcrumb">试点工作台 <span>/</span> <strong>哔哩哔哩</strong></span>
+      <span class="breadcrumb">试点工作台 <span>/</span> <strong id="platform-name">加载平台</strong></span>
       <div class="top-status">
         <span id="connection" class="pill neutral"><svg><use href="#i-plug"/></svg>连接中</span>
-        <span class="user-avatar" aria-label="小林，模拟 UP 主">林</span>
+        <span class="user-avatar" id="controller-avatar" aria-label="模拟管理方">·</span>
       </div>
     </header>
 
@@ -59,7 +59,7 @@
         <div class="identity-main">
           <span class="account-avatar"><svg><use href="#i-bot"/></svg></span>
           <div class="identity-title"><span class="type-label">模拟 AI 账号</span>
-            <h2 id="account-name">互助投稿助手</h2><span class="account-handle" id="account-id">@demo-ai-assistant</span>
+            <h2 id="account-name">加载账号</h2><span class="account-handle" id="account-id">–</span>
           </div>
           <div class="identity-actions">
             <span id="grant-status" class="pill neutral">读取中</span>
@@ -67,10 +67,10 @@
           </div>
         </div>
         <dl class="identity-details">
-          <div><dt>管理方</dt><dd id="controller">小林 · 模拟 UP 主</dd></div>
+          <div><dt>管理方</dt><dd id="controller">–</dd></div>
           <div><dt>许可编号</dt><dd id="grant-id" class="monospace">–</dd></div>
           <div><dt>有效期至</dt><dd id="grant-expiry">–</dd></div>
-          <div><dt>获准动作</dt><dd>读样例稿件 · 逐条审批回复</dd></div>
+          <div><dt>获准动作</dt><dd>读样例内容 · 逐条审批回复</dd></div>
         </dl>
       </section>
 
@@ -78,7 +78,7 @@
         <section class="panel admin" id="approval" aria-labelledby="admin-title">
           <header class="section-heading">
             <div class="section-icon"><svg><use href="#i-grid"/></svg></div>
-            <div><h2 id="admin-title">管理方视图</h2><p>稿件、审批与额度</p></div>
+            <div><h2 id="admin-title">管理方视图</h2><p>目标、审批与额度</p></div>
           </header>
           <div class="card compose">
             <div class="card-heading">
@@ -86,8 +86,8 @@
               <span id="approval-status" class="pill neutral">待审批</span>
             </div>
             <div class="target" id="submission">
-              <span class="target-icon" aria-hidden="true">B</span>
-              <div><strong id="submission-title">读取样例稿件中</strong><small id="submission-meta">–</small></div>
+              <span class="target-icon" aria-hidden="true"><svg><use href="#i-inbox"/></svg></span>
+              <div><strong id="target-title">读取样例内容中</strong><small id="target-meta">–</small></div>
             </div>
             <label class="field-label" for="draft">回复草稿</label>
             <textarea id="draft" rows="3" maxlength="500" placeholder="输入要审批的模拟回复" disabled></textarea>
@@ -113,11 +113,7 @@
             <div class="card-heading"><h3><svg><use href="#i-filter"/></svg>内容预览</h3><span class="small-tag">模拟观众</span></div>
             <div class="preview-controls">
               <span class="field-label" id="channel-label">查看渠道</span>
-              <div class="channel-tabs" role="group" aria-labelledby="channel-label">
-                <button type="button" class="channel active" data-channel="thread" aria-pressed="true">原讨论页</button>
-                <button type="button" class="channel" data-channel="recommendation" aria-pressed="false">推荐流</button>
-                <button type="button" class="channel" data-channel="notification" aria-pressed="false">通知</button>
-              </div>
+              <div class="channel-tabs" id="channels" role="group" aria-labelledby="channel-label"></div>
               <label class="field-label" for="viewer">AI 内容偏好</label>
               <select id="viewer" disabled>
                 <option value="show">显示 AI 内容</option>
