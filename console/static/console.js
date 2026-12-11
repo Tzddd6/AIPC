@@ -30,6 +30,18 @@ function selectedDraft() {
   return state?.drafts?.find((item) => item.id === draftId);
 }
 
+function savedDraft() {
+  const approval = state?.approval;
+  return selectedDraft() || {
+    body: state?.draft ?? "", parent_id: state?.draft_parent_id ?? approval?.parent_id ?? null, approval,
+  };
+}
+
+function hasUnsavedDraft(saved = savedDraft()) {
+  return Boolean(state && (saved.body.replace(/\r\n?/g, "\n") !== draft.value
+    || saved.parent_id !== ($("#reply-parent").value || null)));
+}
+
 function node(tag, className, text) {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -84,11 +96,10 @@ async function request(path, body) {
 
 function renderControls() {
   const active = state?.grant.status === "active" && state.grant.policy_version === state.policy_version;
-  const queued = selectedDraft();
-  const approval = queued ? queued.approval : state?.approval;
-  const parentId = $("#reply-parent").value || null;
-  const draftSaved = !queued || (queued.body === draft.value && queued.parent_id === parentId);
-  const currentApproval = active && approval && (queued?.body ?? state.draft) === draft.value && approval.parent_id === parentId;
+  const saved = savedDraft();
+  const {approval} = saved;
+  const unsaved = hasUnsavedDraft(saved);
+  const currentApproval = active && approval && !unsaved && saved.body === draft.value && approval.parent_id === saved.parent_id;
   const bodyReady = Boolean(draft.value.trim());
   draft.disabled = !state || busy;
   viewer.disabled = !state || busy;
@@ -98,7 +109,7 @@ function renderControls() {
     $("#" + id).disabled = !state || busy;
   }
   $("#new-draft").disabled = !state || busy || !bodyReady;
-  $("#cancel-draft").disabled = !queued || busy;
+  $("#cancel-draft").disabled = !saved.id || busy;
   $("#next-comments").disabled = busy || !commentPage?.next_cursor;
   $("#issue-token").disabled = busy || !active;
   $("#read-data").disabled = busy || !active;
@@ -110,7 +121,7 @@ function renderControls() {
     const action = button.dataset.action;
     button.disabled = !state || busy || !bodyReady
       || (action !== "save_draft" && (!active || !state.target))
-      || (action === "approve" && !draftSaved)
+      || (action === "approve" && saved.id && unsaved)
       || (action === "publish" && (!currentApproval || !state.connector_connected));
   }
   for (const button of document.querySelectorAll("#moderation-posts button, #delivery-list button")) button.disabled = busy;
@@ -118,9 +129,11 @@ function renderControls() {
   const status = $("#approval-status");
   status.textContent = currentApproval ? "已批准" : bodyReady ? "待审批" : "无草稿";
   status.className = currentApproval ? "pill good" : "pill neutral";
-  $("#approval-note").textContent = currentApproval
-    ? "审批有效至 " + date(approval.expires_at)
-    : queued && !draftSaved ? "保存修改后可重新审批。" : "批准后才可发布。编辑正文需要重新审批。";
+  const note = $("#approval-note");
+  const guidance = unsaved ? "有未保存的修改。" : currentApproval
+    ? "审批有效至 " + date(approval.expires_at) : "批准后才可发布。编辑正文需要重新审批。";
+  if (note.textContent !== guidance) note.textContent = guidance;
+  note.classList.toggle("unsaved", unsaved);
   const binding = $("#binding-status");
   binding.hidden = !currentApproval;
   binding.textContent = currentApproval
@@ -211,14 +224,13 @@ function fillOptions(select, options, selected) {
 }
 
 function renderDraftSelection(useStoredDraft) {
-  const queued = selectedDraft();
-  if (!queued) draftId = "";
+  const saved = savedDraft();
+  if (!saved.id) draftId = "";
   fillOptions($("#draft-picker"), [["", "当前草稿"], ...(state.drafts || []).map((item) =>
     [item.id, (item.approval ? "已批准 · " : "待审批 · ") + item.body.slice(0, 22)])], draftId);
-  if (useStoredDraft) draft.value = queued?.body ?? state.draft;
+  if (useStoredDraft) draft.value = saved.body;
   const parent = $("#reply-parent");
-  const savedParent = queued ? queued.parent_id : state.approval?.parent_id;
-  const selected = useStoredDraft ? savedParent || "" : parent.value;
+  const selected = useStoredDraft ? saved.parent_id || "" : parent.value;
   const options = new Map([["", "回复原始讨论"]]);
   for (const post of state.posts.filter((item) => item.removed_at === null)) {
     options.set(post.id, "回复 AI · " + (post.body || "").slice(0, 35));
@@ -510,16 +522,29 @@ async function loadComments(cursor) {
   }
 }
 
-function confirmAction(title, message, action, buttonText) {
+function confirmAction(title, message, onConfirm, buttonText, {cancelText = "取消", cancelFocus} = {}) {
   const dialog = $("#confirm");
   $("#confirm-title").textContent = title;
   $("#confirm-message").textContent = message;
+  $("#confirm-cancel").textContent = cancelText;
   $("#confirm-action").textContent = buttonText;
   dialog.returnValue = "cancel";
   dialog.addEventListener("close", () => {
-    if (dialog.returnValue === "confirm") void change(action);
+    if (dialog.returnValue === "confirm") onConfirm();
+    else cancelFocus?.focus();
   }, {once: true});
   dialog.showModal();
+}
+
+function confirmDraftSwitch(picker, currentValue, switchTo) {
+  const nextValue = picker.value;
+  if (!hasUnsavedDraft()) {
+    switchTo(nextValue);
+    return;
+  }
+  picker.value = currentValue;
+  confirmAction("放弃未保存的修改？", "切换后将丢弃当前草稿中未保存的正文和回复对象修改。",
+    () => switchTo(nextValue), "放弃修改", {cancelText: "继续编辑", cancelFocus: picker});
 }
 
 grantButton.addEventListener("click", () => {
@@ -529,7 +554,7 @@ grantButton.addEventListener("click", () => {
     return;
   }
   confirmAction("撤销模拟授权？", "撤销将终止读取和新发布，并作废待使用的审批。已发布的 AI 回复继续保留。",
-    {action: "revoke"}, "确认撤销");
+    () => void change({action: "revoke"}), "确认撤销");
 });
 
 draft.addEventListener("input", () => {
@@ -560,9 +585,11 @@ for (const button of draftButtons) {
   });
 }
 $("#draft-picker").addEventListener("change", (event) => {
-  draftId = event.target.value;
-  renderDraftSelection(true);
-  renderControls();
+  confirmDraftSwitch(event.currentTarget, draftId, (next) => {
+    draftId = next;
+    renderDraftSelection(true);
+    renderControls();
+  });
 });
 $("#new-draft").addEventListener("click", () => {
   const parentId = $("#reply-parent").value || null;
@@ -571,12 +598,12 @@ $("#new-draft").addEventListener("click", () => {
 });
 $("#cancel-draft").addEventListener("click", () => {
   if (draftId) confirmAction("取消这条草稿？", "取消后，这条草稿和它的审批将从队列移除。",
-    {action: "cancel_draft", draft_id: draftId}, "确认取消");
+    () => void change({action: "cancel_draft", draft_id: draftId}), "确认取消");
 });
 $("#moderation-posts").addEventListener("click", (event) => {
   const postId = event.target.closest("button[data-post]")?.dataset.post;
   if (postId) confirmAction("撤下这条回复？", "普通用户将看不到这条回复。发布和撤下的操作记录仍会保留。",
-    {action: "remove", post_id: postId}, "确认撤下");
+    () => void change({action: "remove", post_id: postId}), "确认撤下");
 });
 viewer.addEventListener("change", () => { void change({action: "set_viewer", viewer: viewer.value}); });
 $("#work-filter").addEventListener("change", (event) => { void change({action: "set_work_filter", enabled: event.target.checked}); });
@@ -643,8 +670,12 @@ async function switchContext(next) {
     renderControls();
   }
 }
-$("#platform-picker").addEventListener("change", (event) => { void switchContext({platform: event.target.value}); });
-$("#account-picker").addEventListener("change", (event) => { void switchContext({...selection, account: event.target.value}); });
+$("#platform-picker").addEventListener("change", (event) => {
+  confirmDraftSwitch(event.currentTarget, selection.platform, (platform) => void switchContext({platform}));
+});
+$("#account-picker").addEventListener("change", (event) => {
+  confirmDraftSwitch(event.currentTarget, selection.account, (account) => void switchContext({...selection, account}));
+});
 $("#channels").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-channel]");
   if (!button) return;

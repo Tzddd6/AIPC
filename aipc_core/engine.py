@@ -298,7 +298,7 @@ class Engine:
         VALIDATORS["0.2"].validate(post)
         state["posts"].insert(0, post)
         if queued is None:
-            account["draft"], account["approval"] = "", None
+            account.update(draft="", draft_parent_id=None, approval=None)
         else:
             del account["drafts"][draft_id]
         self.audit(state, "publish", now, "模拟发布 AI 回复", content_id=post["id"],
@@ -339,6 +339,7 @@ class Engine:
             "platform": self.profile["platform"], "policy_version": state["policy_version"],
             "account": self.accounts[grant["account_id"]], "accounts": list(self.accounts.values()),
             "grant": grant, "token": account["token"], "draft": account["draft"], "approval": approval,
+            "draft_parent_id": drafts.primary_draft_parent(account),
             "drafts": [
                 {**draft, "approval": self.queued_approval(state, grant, draft, now)}
                 for draft in account.get("drafts", {}).values()
@@ -489,8 +490,13 @@ class Engine:
                 grant=grant, target=target, body=body, operation_id=operation_id, parent_id=parent_id,
                 now=now, ttl=self.governance["approval"]["ttl_seconds"],
             )
-        elif body != account["draft"]:
-            account["approval"] = None
-        account["draft"] = body
+        else:
+            saved_parent = drafts.primary_draft_parent(account)
+            parent_id = args.get("parent_id", saved_parent)
+            if parent_id is not None and (not isinstance(parent_id, str) or not IDENTIFIER.fullmatch(parent_id)):
+                raise Problem("invalid_request")
+            if body != account["draft"] or parent_id != saved_parent:
+                account["approval"] = None
+        account.update(draft=body, draft_parent_id=parent_id)
         self.audit(state, action, now, "已批准当前正文及目标版本" if action == "approve" else "已保存回复草稿",
                    operation_id=operation_id if action == "approve" else None)

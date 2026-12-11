@@ -107,7 +107,7 @@
             <label class="field-label" for="draft">回复草稿</label>
             <select id="reply-parent" aria-label="回复对象" disabled><option value="">回复原始讨论</option></select>
             <textarea id="draft" rows="3" maxlength="500" placeholder="输入要审批的模拟回复" disabled></textarea>
-            <div class="draft-meta"><span id="approval-note">批准后才可发布。编辑正文需要重新审批。</span><span id="draft-length">0 / 500</span></div>
+            <div class="draft-meta"><span id="approval-note" role="status">批准后才可发布。编辑正文需要重新审批。</span><span id="draft-length">0 / 500</span></div>
             <p id="binding-status" class="binding-status" hidden></p>
             <div class="compose-actions">
               <button class="button quiet" type="button" data-action="save_draft" disabled>保存草稿</button>
@@ -205,7 +205,7 @@
   <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-message">
     <form method="dialog">
       <h2 id="confirm-title"></h2><p id="confirm-message"></p>
-      <div class="dialog-actions"><button class="button quiet" value="cancel" autofocus>取消</button>
+      <div class="dialog-actions"><button class="button quiet" value="cancel" id="confirm-cancel" autofocus>取消</button>
         <button class="button destructive" value="confirm" id="confirm-action">确认</button></div>
     </form>
   </dialog>
