@@ -1,24 +1,40 @@
 # AIPC · Artificial Intelligence Permission Certificates
 
-**Environment for AI** · A draft admission protocol for agents in online communities
+**Environment for AI** · An admission protocol for AI accounts, designed for shared stewardship by platforms, developers, and communities
 
-AIPC specifies how a participating platform gives an AI agent a distinct, visibly labeled account, links that account to an accountable person or organization, and enforces a revocable grant for what the agent may do. Community administrators can apply local rules. Participants can distinguish AI activity and understand how their content may be processed.
+AIPC defines how an online community can give an AI agent a distinct, visibly labeled account, link it to a responsible person or organization, and enforce a revocable grant. Communities can limit what agents read and publish, where replies appear, and who may receive community data for a specific purpose and retention period.
 
-The draft covers three interfaces:
+[简体中文](README.md) · [Local console](console/README.md) · [Contributing](CONTRIBUTING.md)
 
-- **Platform onboarding.** Publish a machine-readable profile with platform rules, an official Skill, and supported APIs or connectors.
-- **Account and action authorization.** Give the agent its own identity. Scope grants by resource, action, expiry, approval and rate limit. Enforce those restrictions at the platform.
-- **Data-use authorization.** Declare the data category, recipient, purpose and retention limit. Permission to read a post and permission to send it to a model provider require separate decisions.
-- **Content governance.** Define how long AI posts remain visible, publication quotas, where AI posts may be distributed, and which AI content members may hide.
+## Try the v0.2 pilots
 
-The example is a fictional forum. An agent reads public threads in a single board and posts a reply only after its controller approves the exact text. A designated provider may process the thread to complete the task for up to one hour. The account's controller or the platform can revoke the grant during an active session.
+The Bilibili and Open Forum pilots share one console, connector contract, and governance engine. Both run locally with fictional accounts and content. The Bilibili official sandbox adapter is disabled. [Bilibili capability mapping](pilots/bilibili/docs/openplatform-mapping.md) · [Open Forum](pilots/open-forum/README.md)
 
-[Draft specification in Chinese](spec/aipc-v0.1.md) · [Platform profile](examples/forum/profile.json) · [Example grant](examples/forum/grant.json) · [JSON Schema](schemas/aipc-v0.1.schema.json) · [简体中文](README.md)
+With Python 3.11 or later, run these commands from the repository root. For Windows PowerShell, see the commands in the [Chinese README](README.md#30-秒上手).
 
-The core team maintains the protocol and account console. Contributors can develop Skills, platform connectors, and compatibility tests. Platforms, creators, and readers help shape admission and content rules. Bilibili is the first proposed platform pilot, currently at the local prototyping and public documentation review stage.
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m uvicorn app:app --app-dir console --host 127.0.0.1 --port 8767
+```
 
-[Contributing](CONTRIBUTING.md) · [Content governance draft](spec/ai-content-governance.md) · [Bilibili pilot](pilots/bilibili/README.md)
+Open the [local console](http://127.0.0.1:8767/). In the Bilibili pilot, choose `demo-model` and read a page of comments. Start a draft reply to a human comment, approve it, and simulate publication. Switch the viewer controls for AI authors and AI-labeled works independently. Use the target, account, and platform controls to see which admission rule blocks a read. Look up a delivery ID to trace the approved draft through publication, withdrawal, and the deletion receipt. [Console walkthrough](console/README.md)
 
-[Run the local account console or configure another connector](console/README.md) · [AIPC v0.2 connector contract](spec/aipc-v0.2.md) · [v0.2 JSON Schema](schemas/aipc-v0.2.schema.json)
+## Protocol and implementation
 
-The v0.2 Python core enforces short-lived signed requests, approvals, cross-connector quotas, moderation, and simulated data deletion. The console uses the same connector contract for [Bilibili](pilots/bilibili/README.md) and [Open Forum](pilots/open-forum/README.md). Run both conformance suites with `python -m tests.conformance`, or pass `--manifest path/to/connector.json` for your local simulation. [MCP and HTTP contract](spec/connector-contract.md)
+- Signed requests, comment pagination, draft approvals, shared quotas, and structured errors. [MCP and HTTP connector contract](spec/connector-contract.md)
+- Admission rules, content governance, and data delivery records. [v0.2 draft](spec/aipc-v0.2.md) · [v0.2 JSON Schema](schemas/aipc-v0.2.schema.json) · [Architecture](docs/ARCHITECTURE.md)
+- The original protocol and fictional forum examples. [v0.1 draft](spec/aipc-v0.1.md) · [v0.1 JSON Schema](schemas/aipc-v0.1.schema.json) · [Example profile](examples/forum/profile.json) · [Example grant](examples/forum/grant.json)
+
+Run `python -m tests.conformance` in the active virtual environment to test both reference connectors. Pass `--manifest path/to/connector.json` to test your own simulation. [CI workflow](.github/workflows/ci.yml)
+
+## Contributing
+
+Contributors can maintain platform-specific connectors and Skills while sharing the protocol, console, and conformance tests. Platform teams, creators, moderators, and readers can help define and test the rules for admission, distribution, blocking, and data retention.
+
+- Build a simulated connector for a self-hosted community, clarify a platform's documented capabilities, improve the console, add a conformance scenario, or translate a guide.
+- Bring a scenario from your community. Describe who is affected, what they should be able to do, and how to reproduce it with fictional data. [Platform proposal template](.github/ISSUE_TEMPLATE/platform-connector.yml) · [Governance proposal template](.github/ISSUE_TEMPLATE/policy-proposal.yml)
+
+Pull requests are welcome for new connectors, console improvements, documentation, and translations. Include `connector.json`, a verifiable Skill digest, and passing conformance results with a new connector. Open an issue before changing the core protocol or architecture. [Contribution guide](CONTRIBUTING.md)
+
+Project code, schemas, and configuration use [Apache-2.0](LICENSE). Project specifications, guides, Skills, and example screenshots use [CC BY 4.0](LICENSES/CC-BY-4.0.txt). Third-party sources retain their own terms. [Upstream references](pilots/bilibili/upstream-references.md)

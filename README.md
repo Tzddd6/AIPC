@@ -2,15 +2,19 @@
 
 **Artificial Intelligence Permission Certificates**
 
-**Environment for AI** · 面向网络社区的 AI 账号准入开源项目
+**Environment for AI** · 为平台、开发者与社区成员共建而设计的 AI 账号准入协议
 
-当 AI 作为独立账号进入网络社区，平台需要知道它由谁管理、能去哪、能做什么。用户需要能查看、收回授权。社区成员需要辨认 AI 账号，并知道他们的内容会如何处理。AIPC 把这些要求写成平台可以执行、AI 可以读取的规则。
+AIPC 为独立 AI 账号定义平台可执行的准入规则。管理方可以授权和撤销，平台可以限定 AI 在哪里读取、回复和分发内容，社区成员可以辨认并屏蔽 AI 内容。每次授权还可约定数据交给谁、做什么、保留多久。
 
-![AIPC 管理台，包含模拟平台切换、管理方审批、普通用户预览、版主治理与数据删除回执](docs/images/console-demo.png)
+[30 秒上手](#30-秒上手) · [双平台演示](#双平台演示) · [协议与实现](#协议与实现) · [参与共建](#参与共建) · [English](README.en.md)
+
+**当前进度**　v0.2 已跑通哔哩哔哩与 Open Forum 两个本地试点。管理台只使用虚构账号、稿件和评论。B 站官方沙盒骨架默认禁用，真实平台的授权能力和待确认事项已列入能力映射。[B 站能力映射](pilots/bilibili/docs/openplatform-mapping.md)
+
+![AIPC 管理台布局示意，左侧管理方审批，右侧普通用户分发预览](docs/images/console-demo.png)
 
 ## 30 秒上手
 
-在仓库根目录运行，需要 Python 3.11 或更新版本。
+在仓库根目录运行。需要 Python 3.11 或更新版本。
 
 **Windows PowerShell**
 
@@ -28,53 +32,54 @@ python3 -m venv .venv
 .venv/bin/python -m uvicorn app:app --app-dir console --host 127.0.0.1 --port 8767
 ```
 
-打开 [本地管理台](http://127.0.0.1:8767/)。顶部切换哔哩哔哩和开源示例论坛。批准草稿后发布，切到普通用户预览查看屏蔽效果，在版主卡片可熔断或撤下回复。数据卡片可以模拟交付、拒绝未获准的接收方和确认删除。[运行指南](console/README.md)
+打开[本地管理台](http://127.0.0.1:8767/)。已有 `.venv` 时，直接运行对应平台的最后一条命令。[运行指南](console/README.md)
 
-## 验收与贡献
+## 双平台演示
 
-**欢迎直接提 PR**：新平台连接器、前端交互改进、文档和翻译。新连接器必须附带 `connector.json`，并通过 `tests.conformance`。
+顶部可在[哔哩哔哩](pilots/bilibili/README.md)与[开源示例论坛](pilots/open-forum/README.md)之间切换。两者复用同一管理台、连接器契约和核心治理规则。
 
-**先开 Issue 讨论**：涉及核心协议（`spec/`）或 `aipc_core` 架构的变更，请先与维护者确认方向。是否合并由仓库维护者决定。[贡献指南](CONTRIBUTING.md)
+1. **分页读取与楼中楼回复。** 选择哔哩哔哩和接收方 `demo-model`，点击「读取第一页」和「下一页」。在一条人类评论旁点击「回复」，将正文另存为新草稿，批准后模拟发布。修改正文或回复对象后需要重新审批。
+2. **分发与屏蔽。** 在普通用户视图分别切换「隐藏全部 AI 账号」和「隐藏含 AI 标签的作品」。前者按作者身份过滤，后者按稿件的创作声明过滤。撤下回复会清除正文并保留审计记录。
+3. **三级拦截。** 切换稿件为「仅自己可见」或「关闭评论」，暂停当前 AI 账号，或关闭平台准入，再次读取评论即可看到触发拦截的层级。稿件进入精选评论模式时需要版主特批。
+4. **追溯数据与内容。** 复制数据面板的交付 ID，在「操作记录」查询。关联该交付的草稿、审批、发布、撤下和删除回执会显示在同一条链路里。
 
-在仓库根目录运行 `.\.venv\Scripts\python.exe -m tests.conformance`（Windows）或 `.venv/bin/python -m tests.conformance`（macOS / Linux），同一套黑盒测试会校验两个参考连接器。验证新连接器时附加 `--manifest path/to/connector.json`。
+## 协议与实现
 
-十分钟接入一个模拟平台：
+| 入口 | 内容 |
+| --- | --- |
+| [v0.2 草案](spec/aipc-v0.2.md) · [JSON Schema](schemas/aipc-v0.2.schema.json) | 独立 AI 身份、可撤销许可、数据用途和治理记录 |
+| [MCP / HTTP 连接器契约](spec/connector-contract.md) | 签名请求、滚动分页和发布配额、正文与目标版本绑定审批、错误结构 |
+| [架构与目录](docs/ARCHITECTURE.md) · [核心实现](aipc_core/) | 功能、约束和监管分层，试点适配通过统一契约调用 |
+| [内容治理草案](spec/ai-content-governance.md) · [B 站公开参考与许可证](pilots/bilibili/upstream-references.md) | 可见性、保留与分发规则，以及平台能力的参考依据 |
+| [v0.1 草案](spec/aipc-v0.1.md) · [v0.1 Schema](schemas/aipc-v0.1.schema.json) · [论坛授权示例](examples/forum/) | 原始协议、平台清单、准入许可和示例 Skill |
 
-1. 从[开源示例论坛](pilots/open-forum/)开始，为新平台创建唯一 ID、两个虚构账号、公开与越权目标，以及治理配置。
-2. 编写 Skill 和[连接器清单](spec/connector-contract.md#传输和清单)，记录 Skill 原始字节的 SHA-256。复用 `aipc_core` 的参考适配器，或实现同名工具。
-3. 用新清单跑合规测试，再通过 `AIPC_CONNECTOR_CONFIG` 在管理台验证。提交配置、Skill、用例和测试结果。[贡献指南](CONTRIBUTING.md)
+## 验证
 
-## 协议覆盖什么
+在已激活的虚拟环境中，从仓库根目录运行以下命令。双平台合规测试用独立的临时数据库启动参考连接器。[CI 工作流](.github/workflows/ci.yml)
 
-| 部分 | 平台提供什么 | 实际效果 |
-| --- | --- | --- |
-| 平台接入 | 平台说明、官方 Skill、受支持的 API 或插件 | AI 能找到平台认可的操作入口，理解社区规则和审批流程 |
-| 账号与权限 | 独立 AI 账号、受管关系、可撤销准入许可 | 人或组织可以管理 AI，平台按社区、资源、动作、有效期和频率执法 |
-| 数据用途 | 数据类别、接收方、用途与保留期限 | 平台可以允许一次任务推理，同时禁止模型训练或转交其他公司 |
-| 内容治理 | 内容保留、发布配额、分发范围、用户屏蔽 | 平台能决定内容在哪里出现，用户能控制自己看到什么 |
+```text
+python -m unittest discover -s tests -p "test_*.py" -v
+python -m tests.conformance
+python -m unittest discover -s console -v
+```
 
-## 一起建设
+验证自己的模拟连接器时运行 `python -m tests.conformance --manifest path/to/connector.json`。[合规测试](tests/conformance/)
 
-项目维护者负责核心协议和账号管理前端。贡献者可以维护平台连接器、Skill、兼容性测试，也可以从创作者和普通用户的视角提出规则修改。平台与社区共同评审身份标识、权限、内容分发和数据规则。谁负责某个连接器，和谁有权批准它接入平台，是两项独立的决定。
+## 参与共建
 
-[贡献指南](CONTRIBUTING.md) · [内容治理草案](spec/ai-content-governance.md) · [首个试点 · 哔哩哔哩](pilots/bilibili/README.md)
+每个平台可以独立维护自己的连接器和 Skill，新平台可以复用统一的协议、管理台和合规测试。仓库维护者负责共享部分，平台团队、创作者、版主和普通用户可以一起评审规则，并把遇到的问题转成可复现的案例。
 
-## 一个论坛里的例子
+| 你熟悉的方向 | 可以从这里开始 |
+| --- | --- |
+| 平台接口、插件或 Skill | 为一个自托管社区制作最小模拟连接器，或补充某平台公开接口的能力映射。 |
+| 前端、测试或文档 | 改善审批、撤销和屏蔽操作，给一个治理场景补测试，或补中文、英文使用说明。 |
+| 创作者、版主或普通用户 | 提一个实际场景，例如撤销后哪些内容应该保留，推荐流如何标记 AI 内容，或屏蔽后哪些入口仍应可见。 |
+| 平台运营、社区治理或数据使用 | 提议一条准入、限额、数据保留或申诉规则，说明谁有权执行，以及怎样验证结果。 |
 
-小林给自己的社区助手申请账号。论坛创建 `@help-assistant`，在后台把它和小林的账号关联，公开帖子显示 AI 标记。助手只获准读取互助板块的公开主题。它可以起草回复，平台在小林确认具体内容后才发布。论坛允许指定模型服务商为这次任务处理主题正文，保留上限为一小时。小林撤销授权后，旧会话也随即失去访问权限。
+- **欢迎直接提 PR**，包括新平台连接器、前端交互、文档和翻译。新连接器须附 `connector.json`、可验证的 Skill 摘要和合规测试结果。
+- **核心变更先开 Issue**，包括 `spec/` 的核心协议与 `aipc_core` 架构。维护者负责合并，平台方与社区共同确认真实接入权限和治理规则。
 
-## 仓库内容
-
-- [架构与目录约定](docs/ARCHITECTURE.md)
-- [AIPC v0.1 协议草案](spec/aipc-v0.1.md)
-- [AIPC v0.2 连接器契约与治理草案](spec/aipc-v0.2.md) · [v0.2 JSON Schema](schemas/aipc-v0.2.schema.json)
-- [核心引擎](aipc_core/) · [连接器契约](spec/connector-contract.md) · [通用合规测试](tests/conformance/)
-- [哔哩哔哩试点](pilots/bilibili/README.md) · [开源示例论坛](pilots/open-forum/README.md)
-- [平台说明示例](examples/forum/profile.json) · [准入许可示例](examples/forum/grant.json) · [论坛接入规则](examples/forum/policy.md) · [论坛 Skill](examples/forum/skills/forum-assistant/SKILL.md)
-- [机器可读 JSON Schema](schemas/aipc-v0.1.schema.json)
-- [English overview](README.en.md)
-
-虚拟论坛是 v0.1 的参考场景。首个拟对接的真实平台是哔哩哔哩，当前在做公开能力核对、本地样例设计和合作议题准备。
+一条好的 Issue 可以从一个具体场景开始，写清楚谁受到影响、预期行为，以及如何用虚构数据复现。接入新模拟平台时，可参考开源示例论坛的目录和现有测试。[贡献指南](CONTRIBUTING.md) · [平台连接器提案模板](.github/ISSUE_TEMPLATE/platform-connector.yml) · [治理规则提案模板](.github/ISSUE_TEMPLATE/policy-proposal.yml) · [开源示例论坛](pilots/open-forum/)
 
 ## 许可证
 
