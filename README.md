@@ -10,7 +10,9 @@
 
 ## 30 秒上手
 
-在 Windows PowerShell 的仓库根目录运行，需要 Python 3.11 或更新版本。
+在仓库根目录运行，需要 Python 3.11 或更新版本。
+
+**Windows PowerShell**
 
 ```powershell
 py -3 -m venv .venv
@@ -18,11 +20,23 @@ py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app:app --app-dir console --host 127.0.0.1 --port 8767
 ```
 
+**macOS / Linux**
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m uvicorn app:app --app-dir console --host 127.0.0.1 --port 8767
+```
+
 打开 [本地管理台](http://127.0.0.1:8767/)。顶部切换哔哩哔哩和开源示例论坛。批准草稿后发布，切到普通用户预览查看屏蔽效果，在版主卡片可熔断或撤下回复。数据卡片可以模拟交付、拒绝未获准的接收方和确认删除。[运行指南](console/README.md)
 
 ## 验收与贡献
 
-在仓库根目录运行 `.\.venv\Scripts\python.exe -m tests.conformance`，同一套黑盒测试会校验两个参考连接器。新连接器可用 `--manifest path/to/connector.json` 单独运行。
+**欢迎直接提 PR**：新平台连接器、前端交互改进、文档和翻译。新连接器必须附带 `connector.json`，并通过 `tests.conformance`。
+
+**先开 Issue 讨论**：涉及核心协议（`spec/`）或 `aipc_core` 架构的变更，请先与维护者确认方向。是否合并由仓库维护者决定。[贡献指南](CONTRIBUTING.md)
+
+在仓库根目录运行 `.\.venv\Scripts\python.exe -m tests.conformance`（Windows）或 `.venv/bin/python -m tests.conformance`（macOS / Linux），同一套黑盒测试会校验两个参考连接器。验证新连接器时附加 `--manifest path/to/connector.json`。
 
 十分钟接入一个模拟平台：
 
