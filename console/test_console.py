@@ -1,5 +1,6 @@
 """HTTP end-to-end tests using real connector subprocesses and temporary SQLite."""
 
+from contextlib import ExitStack
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -21,7 +22,12 @@ class AccountConsoleTest(TestCase):
             "AIPC_STORE": str(Path(workspace) / "state.db"),
             "AIPC_CONNECTOR_CONFIG": "",
         }))
-        self.client = self.enterContext(TestClient(app, base_url="http://localhost"))
+        self.console_lifespan = self.enterContext(ExitStack())
+        self.start_console()
+
+    def start_console(self):
+        self.console_lifespan.close()
+        self.client = self.console_lifespan.enter_context(TestClient(app, base_url="http://localhost"))
 
     def action(self, name, expected=200, **values):
         response = self.client.post("/api/action", json={"action": name, **values})
@@ -108,11 +114,62 @@ class AccountConsoleTest(TestCase):
     def test_persistent_state_after_restart(self):
         self.action("set_viewer", viewer="hide_this_ai")
         self.action("revoke")
-        with TestClient(app, base_url="http://localhost") as restarted:
-            data = restarted.get("/api/state").json()
-            self.assertEqual(data["grant"]["status"], "revoked")
-            self.assertEqual(data["viewer"]["preference"], "hide_this_ai")
-            self.assertIsNotNone(data["posts"][0]["body"])
+        self.start_console()
+        data = self.state()
+        self.assertEqual(data["grant"]["status"], "revoked")
+        self.assertEqual(data["viewer"]["preference"], "hide_this_ai")
+        self.assertIsNotNone(data["posts"][0]["body"])
+
+    def test_bilibili_dual_ai_filters_persist_and_restore_independently_after_restart(self):
+        bilibili = {"platform": "bilibili"}
+        original = self.preview(**bilibili)
+        self.assertTrue(original["visible"])
+        self.assertTrue(original["work"]["contains_ai_generated_content"])
+        self.assertTrue(original["posts"])
+
+        self.action("set_viewer", viewer="hide_all_ai", **bilibili)
+        self.action("set_work_filter", enabled=True, **bilibili)
+        self.assertEqual(self.preview(**bilibili)["reason"], "viewer_filtered_ai_work")
+
+        self.start_console()
+        viewer = self.state(**bilibili)["viewer"]
+        self.assertEqual(viewer["preference"], "hide_all_ai")
+        self.assertTrue(viewer["hide_ai_generated_works"])
+        hidden = self.preview(**bilibili)
+        self.assertEqual(hidden["reason"], "viewer_filtered_ai_work")
+        self.assertIsNone(hidden["work"])
+        self.assertEqual(hidden["posts"], [])
+
+        self.action("set_work_filter", enabled=False, **bilibili)
+        author_filter_only = self.preview(**bilibili)
+        self.assertEqual(author_filter_only["work"], original["work"])
+        self.assertEqual(author_filter_only["reason"], "viewer_filtered_ai")
+        self.assertEqual(author_filter_only["posts"], [])
+
+        self.action("set_viewer", viewer="show", **bilibili)
+        self.assertEqual(self.preview(**bilibili), original)
+
+    def test_ai_filter_preferences_are_isolated_between_platforms(self):
+        bilibili = {"platform": "bilibili"}
+        open_forum = {"platform": "open-forum"}
+        forum_viewer = self.state(**open_forum)["viewer"]
+        forum_preview = self.preview(**open_forum)
+        self.assertTrue(forum_preview["visible"])
+
+        self.action("set_viewer", viewer="hide_all_ai", **bilibili)
+        self.action("set_work_filter", enabled=True, **bilibili)
+        bilibili_viewer = self.state(**bilibili)["viewer"]
+        bilibili_preview = self.preview(**bilibili)
+        self.assertEqual(bilibili_preview["reason"], "viewer_filtered_ai_work")
+        self.assertEqual(self.state(**open_forum)["viewer"], forum_viewer)
+        self.assertEqual(self.preview(**open_forum), forum_preview)
+
+        self.action("set_viewer", viewer="hide_this_ai", **open_forum)
+        forum_filtered = self.preview(**open_forum)
+        self.assertTrue(forum_filtered["visible"])
+        self.assertLess(len(forum_filtered["posts"]), len(forum_preview["posts"]))
+        self.assertEqual(self.state(**bilibili)["viewer"], bilibili_viewer)
+        self.assertEqual(self.preview(**bilibili), bilibili_preview)
 
     def test_bilibili_queued_reply_filters_and_admission_levels(self):
         page = self.action("list_comments", recipient="demo-model", page_size=1)
