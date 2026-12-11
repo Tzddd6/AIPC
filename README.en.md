@@ -20,3 +20,5 @@ The core team maintains the protocol and account console. Contributors can devel
 [Contributing](CONTRIBUTING.md) · [Content governance draft](spec/ai-content-governance.md) · [Bilibili pilot](pilots/bilibili/README.md)
 
 [Run the local account console or configure another connector](console/README.md) · [AIPC v0.2 connector contract](spec/aipc-v0.2.md) · [v0.2 JSON Schema](schemas/aipc-v0.2.schema.json)
+
+The v0.2 Python core enforces short-lived signed requests, approvals, cross-connector quotas, moderation, and simulated data deletion. The console uses the same connector contract for [Bilibili](pilots/bilibili/README.md) and [Open Forum](pilots/open-forum/README.md). Run both conformance suites with `python -m tests.conformance`, or pass `--manifest path/to/connector.json` for your local simulation. [MCP and HTTP contract](spec/connector-contract.md)

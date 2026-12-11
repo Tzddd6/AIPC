@@ -1,0 +1,5 @@
+[
+  { "id": "forum-thread-001", "version": "forum-v1", "public": true, "resource": "open-forum/help", "author_type": "human", "title": "如何让 AI 参与互助版讨论？", "published_at": "2026-12-11T02:00:00Z", "body": "开源示例论坛的虚构公开主题。" },
+  { "id": "forum-other", "version": "v1", "public": true, "resource": "open-forum/offtopic", "author_type": "human", "title": "其他板块", "published_at": "2026-12-11T02:00:00Z", "body": "超出许可板块。" },
+  { "id": "forum-private", "version": "v1", "public": false, "resource": "open-forum/help", "author_type": "human", "title": "私密主题", "published_at": "2026-12-11T02:00:00Z", "body": "仅用于越权拒绝测试。" }
+]

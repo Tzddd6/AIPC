@@ -5,7 +5,10 @@
     { "$ref": "#/$defs/connectorStatus" },
     { "$ref": "#/$defs/approvalRecord" },
     { "$ref": "#/$defs/contentRecord" },
-    { "$ref": "#/$defs/auditRecord" }
+    { "$ref": "#/$defs/auditRecord" },
+    { "$ref": "#/$defs/connectorManifest" },
+    { "$ref": "#/$defs/dataDelivery" },
+    { "$ref": "#/$defs/deletionReceipt" }
   ],
   "$defs": {
     "identifier": {
@@ -25,7 +28,7 @@
       "required": ["id", "scope", "window_seconds", "max_posts", "label"],
       "properties": {
         "id": { "$ref": "#/$defs/identifier" },
-        "scope": { "enum": ["account", "account_target"] },
+        "scope": { "enum": ["account", "account_target", "target_all_ai"] },
         "window_seconds": { "type": "integer", "minimum": 1 },
         "max_posts": { "type": "integer", "minimum": 1 },
         "label": { "$ref": "#/$defs/label" }
@@ -34,8 +37,9 @@
     "governance": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["rate_limits", "approval", "delivery", "retention"],
+      "required": ["rate_limits", "approval", "delivery", "retention", "allow_ai_to_ai_reply"],
       "properties": {
+        "allow_ai_to_ai_reply": { "type": "boolean", "default": false },
         "rate_limits": {
           "type": "array",
           "minItems": 1,
@@ -47,7 +51,7 @@
           "required": ["required", "bind", "ttl_seconds"],
           "properties": {
             "required": { "const": true },
-            "bind": { "const": ["grant_id", "content_sha256", "target_id", "target_version"] },
+            "bind": { "const": ["grant_id", "content_sha256", "target_id", "target_version", "operation_id"] },
             "ttl_seconds": { "type": "integer", "minimum": 1, "maximum": 86400 }
           }
         },
@@ -85,11 +89,29 @@
     "connectorStatus": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "protocol_version", "environment", "platform", "account", "target", "governance"],
+      "required": ["kind", "protocol_version", "environment", "platform", "account", "target", "governance", "policy_version", "accounts", "capabilities", "data_uses", "test_targets", "read_per_minute"],
       "properties": {
         "kind": { "const": "connector_status" },
         "protocol_version": { "const": "0.2" },
         "environment": { "const": "simulation" },
+        "policy_version": { "$ref": "#/$defs/identifier" },
+        "read_per_minute": { "type": "integer", "minimum": 1, "maximum": 1000 },
+        "test_targets": {
+          "type": "object", "additionalProperties": false, "required": ["other_board", "private"],
+          "properties": {
+            "other_board": { "$ref": "#/$defs/identifier" },
+            "private": { "$ref": "#/$defs/identifier" }
+          }
+        },
+        "capabilities": {
+          "type": "array", "uniqueItems": true,
+          "items": { "enum": ["multi_account", "signed_requests", "data_receipts", "community_moderation"] }
+        },
+        "accounts": {
+          "type": "array", "minItems": 1,
+          "items": { "$ref": "#/$defs/connectorStatus/properties/account" }
+        },
+        "data_uses": { "type": "array", "items": { "$ref": "#/$defs/dataPermit" } },
         "platform": {
           "type": "object",
           "additionalProperties": false,
@@ -124,12 +146,14 @@
     "approvalRecord": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "grant_id", "target_id", "target_version", "content_sha256", "expires_at"],
+      "required": ["kind", "grant_id", "target_id", "target_version", "operation_id", "parent_id", "content_sha256", "expires_at"],
       "properties": {
         "kind": { "const": "approval_record" },
         "grant_id": { "$ref": "#/$defs/identifier" },
         "target_id": { "$ref": "#/$defs/identifier" },
         "target_version": { "$ref": "#/$defs/identifier" },
+        "operation_id": { "$ref": "#/$defs/identifier" },
+        "parent_id": { "anyOf": [{ "$ref": "#/$defs/identifier" }, { "type": "null" }] },
         "content_sha256": { "$ref": "#/$defs/digest" },
         "expires_at": { "$ref": "#/$defs/timestamp" }
       }
@@ -151,11 +175,76 @@
         "removed_at": { "anyOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }] },
         "operation_id": { "$ref": "#/$defs/identifier" },
         "grant_id": { "$ref": "#/$defs/identifier" },
+        "account_id": { "$ref": "#/$defs/identifier" },
+        "parent_id": { "anyOf": [{ "$ref": "#/$defs/identifier" }, { "type": "null" }] },
         "content_sha256": { "$ref": "#/$defs/digest" }
       },
       "if": { "properties": { "removed_at": { "type": "null" } } },
       "then": { "properties": { "body": { "$ref": "#/$defs/body" } } },
       "else": { "properties": { "body": { "type": "null" } } }
+    },
+    "connectorManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "platform_id", "transport", "skill"],
+      "properties": {
+        "kind": { "const": "connector_manifest" },
+        "platform_id": { "$ref": "#/$defs/identifier" },
+        "transport": { "enum": ["stdio", "http"] },
+        "args": { "type": "array", "minItems": 1, "items": { "type": "string" } },
+        "command": { "type": "string", "minLength": 1 },
+        "url": { "type": "string", "format": "uri", "pattern": "^http://(127\\.0\\.0\\.1|localhost)(:[0-9]{1,5})?(/|$)" },
+        "skill": {
+          "type": "object", "additionalProperties": false, "required": ["path", "sha256"],
+          "properties": {
+            "path": { "type": "string", "minLength": 1 },
+            "sha256": { "$ref": "#/$defs/digest" }
+          }
+        }
+      },
+      "if": { "properties": { "transport": { "const": "stdio" } } },
+      "then": { "required": ["args"], "not": { "required": ["url"] } },
+      "else": { "required": ["url"], "not": { "anyOf": [{ "required": ["args"] }, { "required": ["command"] }] } }
+    },
+    "dataPermit": {
+      "type": "object", "additionalProperties": false,
+      "required": ["data_category", "recipient", "purpose", "retention_seconds"],
+      "properties": {
+        "data_category": { "const": "public_thread_text" },
+        "recipient": { "$ref": "#/$defs/identifier" },
+        "purpose": { "const": "task_execution" },
+        "retention_seconds": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "deletionReceipt": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "delivery_id", "recipient", "deleted_at"],
+      "properties": {
+        "kind": { "const": "deletion_receipt" },
+        "delivery_id": { "$ref": "#/$defs/identifier" },
+        "recipient": { "$ref": "#/$defs/identifier" },
+        "deleted_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "dataDelivery": {
+      "type": "object", "additionalProperties": false,
+      "required": ["kind", "id", "grant_id", "account_id", "target_id", "data_category", "recipient", "purpose", "retention_seconds", "delivered_at", "expires_at", "deletion_requested_at", "deletion_reason", "deletion_receipt"],
+      "properties": {
+        "kind": { "const": "data_delivery" },
+        "id": { "$ref": "#/$defs/identifier" },
+        "grant_id": { "$ref": "#/$defs/identifier" },
+        "account_id": { "$ref": "#/$defs/identifier" },
+        "target_id": { "$ref": "#/$defs/identifier" },
+        "data_category": { "const": "public_thread_text" },
+        "recipient": { "$ref": "#/$defs/identifier" },
+        "purpose": { "const": "task_execution" },
+        "retention_seconds": { "type": "integer", "minimum": 0 },
+        "delivered_at": { "$ref": "#/$defs/timestamp" },
+        "expires_at": { "$ref": "#/$defs/timestamp" },
+        "deletion_requested_at": { "anyOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }] },
+        "deletion_reason": { "enum": ["retention_expired", "grant_revoked", "grant_expired", null] },
+        "deletion_receipt": { "anyOf": [{ "$ref": "#/$defs/deletionReceipt" }, { "type": "null" }] }
+      }
     },
     "auditRecord": {
       "type": "object",

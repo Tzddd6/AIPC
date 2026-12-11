@@ -1,0 +1,10 @@
+{
+  "kind": "connector_manifest",
+  "platform_id": "open-forum",
+  "transport": "stdio",
+  "args": ["-B", "server.py"],
+  "skill": {
+    "path": "../skills/open-forum/SKILL.md",
+    "sha256": "b4a53c6cba0073b0fe4dc4b70c38b935cc2215c9a6a7fc4e670b0019c626bd56"
+  }
+}

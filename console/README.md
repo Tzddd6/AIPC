@@ -1,41 +1,33 @@
 # 本地账号管理台
 
-管理方和普通观众在同一页面演示 AIPC。Python 服务通过 MCP 标准输入输出启动连接器，默认使用[哔哩哔哩模拟连接器](../pilots/bilibili/connector/README.md)。平台名称、样例目标、配额、审批时长、分发和保留规则来自连接器。授权、草稿、审批、回帖、观众偏好与操作记录保存在本地。
+管理台通过标准连接器操作共享 SQLite 中的模拟授权、审批、回复、观众偏好和数据回执。默认连接哔哩哔哩与开源示例论坛。浏览器不接收原始访问令牌或运行方私钥。
 
-## 运行
+## 启动
 
 在仓库根目录运行，使用 Python 3.11 或更新版本。
 
-```powershell
+~~~powershell
 py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r console/requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m uvicorn app:app --app-dir console --host 127.0.0.1 --port 8767
-```
+~~~
 
-在浏览器打开 [本地管理台](http://127.0.0.1:8767/)。服务默认只在本机监听。无需账号、网络调用或应用密钥。
+打开[本地管理台](http://127.0.0.1:8767/)。操作只发生在本机。默认持久化文件为 `.aipc-local/aipc.sqlite3`。设置 `AIPC_STORE` 可为两个本地连接器指定新的 SQLite 文件。B 站旧版 JSON 在首次使用默认数据库时导入并保留原文件。
 
-## 演示流程
+## 快速验证三种视角
 
-1. 初始模拟账号已授权，带一条已保留的历史回复及待审批草稿。批准草稿后可以模拟发布。编辑正文会要求重新审批。
-2. 首次发布消耗账号与讨论串额度。批准第二条回复后立即尝试发布，可以看到连接器拒绝及下一次释放时间。当前只有一个示例讨论串，因此讨论串上限先于全账号日额度触发。
-3. 切换原讨论页、推荐流和通知，查看渠道分别如何限制内容。选择“屏蔽此 AI 账号”或“隐藏全部 AI 账号”，普通用户预览中的正文随即隐藏。
-4. 撤销授权后，稿件读取和新发帖停止，未使用的审批作废。此前的回复仍在原讨论页按观众偏好展示。撤下回复会清除其正文，保留发布和撤下的操作记录。重新授权会签发新许可，已用额度按原窗口继续计算。
-
-默认连接器的数据保存在 `.aipc-local/account-console.json`，原管理台数据会自动迁移。自定义配置按平台、账号和目标使用独立的默认状态文件。可用 `AIPC_DEMO_STATE` 指定隔离演示的文件。B 站样例的授权有效期为 24 小时，单次审批为 10 分钟。发布校验绑定当前许可、正文 SHA-256 与目标版本，同一操作重试只产生一条回复。
+1. 顶部选“开源示例论坛”，切换两个 AI 账号并确认策略版本和 Skill 校验。点击“签发模拟令牌”可查看指纹及到期时间。批准、发布、重试，重复操作会返回同一回复。
+2. 在版主面板暂停本讨论串准入，验证交付或新发布被拒绝。打开后可改变 AI 回复政策，并从版主面板撤下回复。
+3. 在普通用户面板切换原讨论、搜索和通知。屏蔽当前账号时可继续看到另一个 AI 的历史回复。隐藏全部时不显示 AI 正文。
+4. 在数据面板选“未获准接收方”演示拒绝。再选 `demo-model` 交付，撤销许可后记录删除回执。也可选 `short-retention-model`，一秒后自动出现待删除状态。
 
 ## 连接其他平台
 
-实现 [四个 v0.2 MCP 工具](../spec/aipc-v0.2.md)，准备一个可信的本地 JSON 启动配置。`command` 缺省时沿用管理台的 Python 解释器。连接器工作目录是配置文件所在目录，`args` 相对路径以该目录为基准。可以从[默认配置](connector.json)开始修改。
+按[连接器契约](../spec/connector-contract.md)实现工具，准备一个可信的本地 JSON 清单。stdio 清单相对路径以清单目录为基准，省略 `command` 会使用管理台的 Python。HTTP 仅允许配置本机回环地址。两种方式都核对 Skill 原始字节 SHA-256 和连接器返回的平台 ID。
 
-```json
-{"args": ["-B", "my_connector.py"]}
-```
-
-将 `AIPC_CONNECTOR_CONFIG` 指向新文件再启动服务。连接器作为本地程序执行，请使用自己信任的代码。
-
-```powershell
+~~~powershell
 $env:AIPC_CONNECTOR_CONFIG = 'D:\path\connector.json'
-.\.venv\Scripts\python.exe -m unittest discover -s console -p test_contract.py -v
-```
+.\.venv\Scripts\python.exe -m tests.conformance --manifest $env:AIPC_CONNECTOR_CONFIG
+~~~
 
-运行 `.\.venv\Scripts\python.exe -m unittest discover -s console -v` 可运行完整套件。HTTP 测试使用自动清理的临时目录保存状态。
+设置变量后按启动指令再次启动管理台，即可独立体验该连接器。默认运行 `python -m tests.conformance` 会分别启动两个参考试点的干净临时数据库。HTTP 合规测试会申请隔离命名空间并在结束后释放，不触碰正常演示数据。

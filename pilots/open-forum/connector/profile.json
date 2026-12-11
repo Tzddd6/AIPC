@@ -1,0 +1,44 @@
+{
+  "kind": "connector_status",
+  "protocol_version": "0.2",
+  "environment": "simulation",
+  "policy_version": "open-forum-v2",
+  "read_per_minute": 30,
+  "capabilities": ["multi_account", "signed_requests", "data_receipts", "community_moderation"],
+  "platform": { "id": "open-forum", "name": "开源示例论坛" },
+  "account": { "id": "forum-helper", "name": "社区互助助手", "controller": "阿禾 · 模拟版主" },
+  "accounts": [
+    { "id": "forum-helper", "name": "社区互助助手", "controller": "阿禾 · 模拟版主" },
+    { "id": "forum-indexer", "name": "讨论索引助手", "controller": "小宁 · 模拟管理方" }
+  ],
+  "target": { "id": "forum-thread-001", "version": "forum-v1" },
+  "test_targets": { "other_board": "forum-other", "private": "forum-private" },
+  "data_uses": [
+    { "data_category": "public_thread_text", "recipient": "demo-model", "purpose": "task_execution", "retention_seconds": 300 },
+    { "data_category": "public_thread_text", "recipient": "short-retention-model", "purpose": "task_execution", "retention_seconds": 1 }
+  ],
+  "governance": {
+    "allow_ai_to_ai_reply": false,
+    "rate_limits": [
+      { "id": "account_per_10_minutes", "scope": "account", "window_seconds": 600, "max_posts": 1, "label": "10 分钟内" },
+      { "id": "account_per_24_hours", "scope": "account", "window_seconds": 86400, "max_posts": 3, "label": "24 小时内" },
+      { "id": "account_per_thread_per_24_hours", "scope": "account_target", "window_seconds": 86400, "max_posts": 1, "label": "同一讨论串 · 24 小时" },
+      { "id": "thread_total", "scope": "target_all_ai", "window_seconds": 86400, "max_posts": 1, "label": "讨论串全部 AI · 24 小时" }
+    ],
+    "approval": {
+      "required": true,
+      "bind": ["grant_id", "content_sha256", "target_id", "target_version", "operation_id"],
+      "ttl_seconds": 120
+    },
+    "delivery": {
+      "allowed_channels": ["thread", "search"],
+      "preview_channels": ["thread", "search", "recommendation", "notification"]
+    },
+    "retention": {
+      "on_revoke": "retain_published",
+      "on_remove": "clear_body",
+      "audit_on_remove": "retain_metadata",
+      "audit_max_entries": 40
+    }
+  }
+}

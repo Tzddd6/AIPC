@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="AIPC 本地账号管理和内容治理演示。">
   <title>AIPC · 本地账号管理</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="/styles.css">
   <script type="module" src="/console.js"></script>
 </head>
@@ -32,6 +33,8 @@
       <a href="#overview" aria-current="location"><svg><use href="#i-grid"/></svg>账号总览</a>
       <a href="#approval"><svg><use href="#i-inbox"/></svg>发帖审批</a>
       <a href="#governance"><svg><use href="#i-eye"/></svg>内容与分发</a>
+      <a href="#moderation"><svg><use href="#i-lock"/></svg>版主治理</a>
+      <a href="#data"><svg><use href="#i-plug"/></svg>数据交付</a>
       <a href="#activity"><svg><use href="#i-log"/></svg>操作记录</a>
     </nav>
     <div class="sidebar-footer">
@@ -44,6 +47,7 @@
     <header class="topbar">
       <span class="breadcrumb">试点工作台 <span>/</span> <strong id="platform-name">加载平台</strong></span>
       <div class="top-status">
+        <select id="platform-picker" aria-label="切换模拟平台" disabled></select>
         <span id="connection" class="pill neutral"><svg><use href="#i-plug"/></svg>连接中</span>
         <span class="user-avatar" id="controller-avatar" aria-label="模拟管理方">·</span>
       </div>
@@ -51,7 +55,7 @@
 
     <div class="workspace">
       <div class="page-heading">
-        <div><h1>AI 账号管理</h1><p>管理授权与发布，并查看社区成员能看到的内容。</p></div>
+        <div><h1>AI 账号管理</h1><p><span id="policy-version">读取策略</span> · <span id="skill-check">校验 Skill</span></p></div>
         <button class="button quiet" id="refresh" type="button"><svg><use href="#i-refresh"/></svg>刷新状态</button>
       </div>
 
@@ -62,6 +66,7 @@
             <h2 id="account-name">加载账号</h2><span class="account-handle" id="account-id">–</span>
           </div>
           <div class="identity-actions">
+            <select id="account-picker" aria-label="切换 AI 账号" disabled></select>
             <span id="grant-status" class="pill neutral">读取中</span>
             <button id="grant-button" type="button" class="button danger-outline" disabled>撤销授权</button>
           </div>
@@ -72,6 +77,11 @@
           <div><dt>有效期至</dt><dd id="grant-expiry">–</dd></div>
           <div><dt>获准动作</dt><dd>读样例内容 · 逐条审批回复</dd></div>
         </dl>
+        <div class="identity-tools">
+          <div><strong>短期令牌</strong><span id="token-status" class="muted">未签发</span></div>
+          <button id="issue-token" type="button" class="button quiet" disabled>签发模拟令牌</button>
+          <button id="pause-grant" type="button" class="button secondary" disabled>暂停授权</button>
+        </div>
       </section>
 
       <div class="panels">
@@ -90,13 +100,16 @@
               <div><strong id="target-title">读取样例内容中</strong><small id="target-meta">–</small></div>
             </div>
             <label class="field-label" for="draft">回复草稿</label>
+            <select id="reply-parent" aria-label="回复对象" disabled><option value="">回复原始讨论</option></select>
             <textarea id="draft" rows="3" maxlength="500" placeholder="输入要审批的模拟回复" disabled></textarea>
             <div class="draft-meta"><span id="approval-note">批准后才可发布。编辑正文需要重新审批。</span><span id="draft-length">0 / 500</span></div>
+            <p id="binding-status" class="binding-status" hidden></p>
             <div class="compose-actions">
               <button class="button quiet" type="button" data-action="save_draft" disabled>保存草稿</button>
               <div><button class="button secondary" type="button" data-action="approve" disabled>批准草稿</button>
                 <button class="button primary" type="button" data-action="publish" disabled>模拟发布</button></div>
             </div>
+            <button id="retry-publish" type="button" class="button quiet retry" hidden>重试上次发布</button>
           </div>
           <div class="card quota-card">
             <div class="card-heading"><h3><svg><use href="#i-meter"/></svg>发帖额度</h3><span class="small-tag">滚动窗口</span></div>
@@ -125,9 +138,31 @@
           </div>
           <div class="card retention">
             <div class="card-heading"><h3><svg><use href="#i-lock"/></svg>内容保留与撤下</h3></div>
-            <p class="muted">撤销授权会停止新发帖。已发回复仍保留源标识，可从这里撤下。</p>
+            <p class="muted">撤销授权后，历史回复继续保留 AI 标记。版主可撤下正文。</p>
             <ul id="post-list" class="post-list"><li class="muted">正在读取本地记录</li></ul>
           </div>
+        </section>
+      </div>
+
+      <div class="panels governance-panels">
+        <section class="card moderation" id="moderation" aria-labelledby="moderation-title">
+          <div class="card-heading"><h3 id="moderation-title"><svg><use href="#i-lock"/></svg>版主治理</h3><span id="admission-status" class="pill neutral">读取中</span></div>
+          <div class="moderation-controls">
+            <label><input id="admission-switch" type="checkbox" disabled>允许本讨论串的 AI 准入</label>
+            <label><input id="ai-reply-switch" type="checkbox" disabled>允许 AI 回复其他 AI</label>
+          </div>
+          <div id="shared-quota" class="shared-quota muted"></div>
+          <ul id="moderation-posts" class="post-list"></ul>
+        </section>
+        <section class="card data-panel" id="data" aria-labelledby="data-title">
+          <div class="card-heading"><h3 id="data-title"><svg><use href="#i-plug"/></svg>数据交付与删除回执</h3></div>
+          <label class="field-label" for="recipient">模拟接收方</label>
+          <div class="data-controls">
+            <select id="recipient" disabled></select>
+            <button id="read-data" class="button secondary" type="button" disabled>读取并模拟交付</button>
+          </div>
+          <p class="muted" id="data-rule"></p>
+          <ul class="post-list" id="delivery-list"></ul>
         </section>
       </div>
 

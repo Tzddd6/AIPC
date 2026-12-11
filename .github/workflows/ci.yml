@@ -1,9 +1,6 @@
 name: AIPC CI
 
-on:
-  push:
-    branches: [main]
-  pull_request:
+on: [push, pull_request]
 
 permissions:
   contents: read
@@ -22,4 +19,11 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install -r console/requirements.txt
-      - run: python -m unittest discover -s console -v
+      - name: Validate schemas
+        run: python -m unittest discover -s console -p test_schema.py -v
+      - name: Run shared engine and transport tests
+        run: python -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Run both reference connectors through conformance
+        run: python -m tests.conformance
+      - name: Run account console end-to-end
+        run: python -m unittest discover -s console -p test_console.py -v

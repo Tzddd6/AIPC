@@ -221,3 +221,31 @@ dialog p { color: var(--muted); margin-top: 7px; }
   .identity-main { gap: 8px; }
   .page-heading .button svg { display: none; }
 }
+
+.top-status select, .identity-actions select { width: auto; max-width: 15rem; }
+.identity-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-top: 1px solid var(--line); padding: 10px 23px; }
+.identity-tools > div { margin-right: auto; display: flex; align-items: baseline; flex-wrap: wrap; gap: 9px; }
+.identity-tools strong { font-size: .88rem; }
+#reply-parent { margin-bottom: 7px; }
+.binding-status { margin: -5px 0 11px; color: var(--muted); font: .8rem Consolas, monospace; overflow-wrap: anywhere; }
+.retry { margin-top: 8px; }
+.governance-panels { margin-top: 22px; }
+.moderation, .data-panel { padding: 17px 19px; }
+.moderation-controls { display: grid; gap: 8px; }
+.moderation-controls label { display: flex; align-items: center; gap: 8px; font-size: .92rem; }
+.moderation-controls input { width: 17px; height: 17px; accent-color: var(--teal); }
+.shared-quota { margin: 11px 0 4px; }
+.data-controls { display: flex; gap: 8px; margin-bottom: 6px; }
+.data-controls select { min-width: 0; }
+.data-panel .post-detail strong { white-space: normal; }
+.awaiting { color: #815418; }
+@media (max-width: 800px) {
+  .nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 620px) {
+  .topbar, .identity-actions { flex-wrap: wrap; }
+  .top-status select { max-width: 12rem; }
+  .identity-actions select { max-width: 9rem; }
+  .identity-tools { padding-inline: 14px; }
+}
+.user-avatar { flex: none; }

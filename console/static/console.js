@@ -16,7 +16,8 @@ let channel;
 let busy = false;
 let previewSequence = 0;
 let noticeTimer;
-let operationId;
+let selection = {};
+let lastPublication;
 
 function node(tag, className, text) {
   const element = document.createElement(tag);
@@ -44,6 +45,11 @@ function timestamp(seconds) {
   return el;
 }
 
+function query(path, extra = {}) {
+  const params = new URLSearchParams({...selection, ...extra});
+  return path + "?" + params;
+}
+
 function notice(text, error = false) {
   const el = $("#notification");
   el.textContent = text;
@@ -66,12 +72,21 @@ async function request(path, body) {
 }
 
 function renderControls() {
-  const active = state?.grant.status === "active";
-  const currentApproval = active && state?.approval && state.draft === draft.value;
+  const active = state?.grant.status === "active" && state.grant.policy_version === state.policy_version;
+  const currentApproval = active && state?.approval && state.draft === draft.value
+    && state.approval.parent_id === ($("#reply-parent").value || null);
   const bodyReady = Boolean(draft.value.trim());
   draft.disabled = !state || busy;
   viewer.disabled = !state || busy;
   grantButton.disabled = !state || busy;
+  for (const id of ["platform-picker", "account-picker", "reply-parent", "recipient", "admission-switch", "ai-reply-switch"]) {
+    $("#" + id).disabled = !state || busy;
+  }
+  $("#issue-token").disabled = busy || !active;
+  $("#read-data").disabled = busy || !active;
+  $("#pause-grant").disabled = busy || !state || !["active", "paused"].includes(state.grant.status);
+  $("#retry-publish").hidden = !lastPublication;
+  $("#retry-publish").disabled = busy || !active;
   $("#refresh").disabled = busy;
   for (const button of draftButtons) {
     const action = button.dataset.action;
@@ -79,7 +94,7 @@ function renderControls() {
       || (action !== "save_draft" && !active)
       || (action === "publish" && (!currentApproval || !state.connector_connected));
   }
-  for (const button of $("#post-list").querySelectorAll("button")) button.disabled = busy;
+  for (const button of document.querySelectorAll("#moderation-posts button, #delivery-list button")) button.disabled = busy;
   $("#draft-length").textContent = draft.value.length + " / 500";
   const status = $("#approval-status");
   status.textContent = currentApproval ? "已批准" : bodyReady ? "待审批" : "无草稿";
@@ -87,6 +102,11 @@ function renderControls() {
   $("#approval-note").textContent = currentApproval
     ? "审批有效至 " + date(state.approval.expires_at)
     : "批准后才可发布。编辑正文需要重新审批。";
+  const binding = $("#binding-status");
+  binding.hidden = !currentApproval;
+  binding.textContent = currentApproval
+    ? "SHA-256 " + state.approval.content_sha256 + " · 目标 " + state.approval.target_version
+    : "";
 }
 
 function renderQuotas() {
@@ -109,7 +129,9 @@ function renderQuotas() {
 
 function renderPosts() {
   const list = $("#post-list");
+  const moderation = $("#moderation-posts");
   list.replaceChildren();
+  moderation.replaceChildren();
   for (const post of state.posts) {
     const row = node("li");
     const detail = node("div", "post-detail");
@@ -118,14 +140,17 @@ function renderPosts() {
       node("small", "", (post.removed_at ? "已撤下" : "已保留") + " · " + date(post.removed_at ?? post.created_at)),
     );
     row.append(detail);
+    list.append(row);
     if (!post.removed_at) {
+      const moderate = node("li");
       const button = node("button", "button danger-outline", "撤下");
       button.type = "button";
       button.dataset.post = post.id;
       button.setAttribute("aria-label", "撤下 " + post.id);
-      row.append(button);
+      moderate.append(node("span", "post-detail",
+        (state.accounts.find((account) => account.id === post.account_id)?.name || post.account_id) + " · AI 回复"), button);
+      moderation.append(moderate);
     }
-    list.append(row);
   }
 }
 
@@ -152,33 +177,105 @@ function renderChannels() {
   }));
 }
 
+function fillOptions(select, options, selected) {
+  select.replaceChildren(...options.map(([value, title]) => {
+    const option = node("option", "", title);
+    option.value = value;
+    return option;
+  }));
+  if (options.some(([value]) => value === selected)) select.value = selected;
+}
+
+function renderData() {
+  const recipients = state.data_uses.map((rule) => [rule.recipient, rule.recipient]);
+  const select = $("#recipient");
+  fillOptions(select, [...recipients, ["unlisted-recipient", "未获准接收方"]], select.value);
+  showDataRule();
+  const list = $("#delivery-list");
+  list.replaceChildren();
+  if (!state.deliveries.length) list.append(node("li", "muted", "暂无交付记录"));
+  for (const delivery of state.deliveries) {
+    const row = node("li");
+    const details = node("div", "post-detail");
+    details.append(node("strong", "", delivery.recipient + " · " + delivery.data_category),
+      node("small", "", delivery.purpose + " · 保留 " + delivery.retention_seconds + " 秒"));
+    row.append(details);
+    if (delivery.deletion_receipt) {
+      row.append(node("span", "pill good", "收到删除回执"));
+    } else if (delivery.deletion_requested_at !== null) {
+      const button = node("button", "button secondary", "记录删除回执");
+      button.dataset.delivery = delivery.id;
+      button.dataset.recipient = delivery.recipient;
+      details.append(node("small", "awaiting", "已请求删除 · " + ({
+        grant_revoked: "许可撤销", grant_expired: "许可到期", retention_expired: "保留到期",
+      }[delivery.deletion_reason] || "触发删除")));
+      row.append(button);
+    } else {
+      row.append(node("span", "pill neutral", "保留中"));
+    }
+    list.append(row);
+  }
+}
+
+function showDataRule() {
+  const rule = state?.data_uses.find((item) => item.recipient === $("#recipient").value);
+  $("#data-rule").textContent = rule
+    ? rule.data_category + " · " + rule.purpose + " · 保留 " + rule.retention_seconds + " 秒"
+    : "接收方不在许可名单中，读取请求将被拒绝。";
+}
+
 function renderState(useStoredDraft) {
   const connected = $("#connection");
   connected.className = state.connector_connected ? "pill good" : "pill closed";
   connected.replaceChildren(icon("plug"), document.createTextNode(state.connector_connected ? "MCP 已连接" : "MCP 未连接"));
-  const active = state.grant.status === "active";
+  const stale = state.grant.policy_version !== state.policy_version;
+  const active = state.grant.status === "active" && !stale;
   const receipt = $("#grant-status");
   receipt.className = active ? "pill good" : "pill closed";
-  receipt.textContent = {active: "已授权", revoked: "已撤销", expired: "已到期"}[state.grant.status];
-  grantButton.textContent = active ? "撤销授权" : "重新授权";
-  grantButton.className = "button " + (active ? "danger-outline" : "primary");
+  receipt.textContent = stale ? "需要重新授权" : {active: "已授权", paused: "已暂停", revoked: "已撤销", expired: "已到期"}[state.grant.status];
+  const revocable = !stale && ["active", "paused"].includes(state.grant.status);
+  grantButton.textContent = revocable ? "撤销授权" : "重新授权";
+  grantButton.className = "button " + (revocable ? "danger-outline" : "primary");
+  $("#pause-grant").textContent = state.grant.status === "paused" ? "恢复授权" : "暂停授权";
   $("#account-name").textContent = state.account.name;
   $("#account-id").textContent = "@" + state.account.id;
   $("#controller").textContent = state.account.controller;
   $("#controller-avatar").textContent = Array.from(state.account.controller)[0];
   $("#controller-avatar").setAttribute("aria-label", state.account.controller);
   $("#platform-name").textContent = state.platform.name;
+  $("#policy-version").textContent = "策略 " + state.policy_version;
+  $("#skill-check").textContent = state.skill_verified ? "Skill SHA-256 已验证" : "Skill 校验未完成";
+  fillOptions($("#platform-picker"), state.platforms.map((platform) => [platform.id, platform.name + "（本地模拟）"]), state.platform.id);
+  fillOptions($("#account-picker"), state.accounts.map((account) => [account.id, account.name]), state.account.id);
+  const token = state.token;
+  $("#token-status").textContent = token
+    ? token.fingerprint + " · " + (token.expires_at * 1000 <= Date.now() ? "已到期" : "有效至 " + date(token.expires_at))
+    : "未签发";
   document.title = "AIPC · " + state.platform.name;
-  $("#grant-id").textContent = state.grant.id;
+  const grantId = state.grant.id;
+  $("#grant-id").textContent = grantId.length > 24 ? grantId.slice(0, 15) + "…" + grantId.slice(-6) : grantId;
+  $("#grant-id").title = grantId;
   $("#grant-expiry").textContent = date(state.grant.expires_at);
   $("#target-title").textContent = state.target?.title ?? (active ? "样例内容暂不可用" : "已停止读取样例内容");
   $("#target-meta").textContent = state.target?.id ?? (active ? "本地 MCP 暂未返回目标" : "重新授权后可读取");
   if (useStoredDraft) draft.value = state.draft;
-  viewer.value = state.viewer;
+  const parent = $("#reply-parent");
+  fillOptions(parent, [["", "回复原始讨论"], ...state.posts.filter((post) => !post.removed_at)
+    .map((post) => [post.id, "回复 AI · " + post.body.slice(0, 35)])],
+  useStoredDraft ? state.approval?.parent_id || "" : parent.value);
+  viewer.value = state.viewer.preference === "hide_this_ai" && state.viewer.blocked_account !== state.account.id
+    ? "show" : state.viewer.preference;
+  $("#admission-switch").checked = state.community.enabled;
+  $("#ai-reply-switch").checked = state.community.allow_ai_to_ai_reply;
+  $("#admission-status").textContent = state.community.enabled ? "准入已开放" : "已熔断";
+  $("#admission-status").className = state.community.enabled ? "pill good" : "pill closed";
+  $("#shared-quota").textContent = state.quotas.filter((row) => row.scope === "target_all_ai")
+    .map((row) => row.label + " · " + row.used + " / " + row.max_posts).join(" ｜ ");
   renderChannels();
   renderQuotas();
   renderPosts();
   renderEvents();
+  renderData();
   renderControls();
 }
 
@@ -192,7 +289,7 @@ async function refreshPreview() {
   const sequence = ++previewSequence;
   previewMessage("正在检查分发与屏蔽规则");
   try {
-    const result = await request("/api/preview?channel=" + encodeURIComponent(channel));
+    const result = await request(query("/api/preview", {channel}));
     if (sequence !== previewSequence) return;
     if (!result.visible) {
       const messages = {
@@ -206,7 +303,7 @@ async function refreshPreview() {
     const replies = result.posts.map((post) => {
       const article = node("article", "reply");
       const head = node("div", "reply-head");
-      head.append(node("span", "reply-name", state.account.name), node("span", "ai-tag", "AI 账号"));
+      head.append(node("span", "reply-name", post.author_name), node("span", "ai-tag", "AI 账号"));
       article.append(head, node("p", "", post.body), timestamp(post.created_at));
       return article;
     });
@@ -217,7 +314,8 @@ async function refreshPreview() {
 }
 
 async function load(useStoredDraft = false) {
-  state = await request("/api/state");
+  state = await request(query("/api/state"));
+  selection = {platform: state.platform.id, account: state.account.id};
   renderState(useStoredDraft);
   await refreshPreview();
 }
@@ -225,10 +323,16 @@ async function load(useStoredDraft = false) {
 function messageFor(error) {
   if (error.message === "rate_limited") {
     const quota = state?.quotas.find((item) => item.id === error.details.limit_id);
-    return quota?.retry_at
-      ? "已达到" + quota.label + "的额度。该窗口将在 " + date(quota.retry_at) + " 释放。"
+    return error.details.retry_at
+      ? "已达到" + (quota?.label || "读取") + "额度。可在 " + date(error.details.retry_at) + " 重试。"
       : "已达到发帖额度，请查看滚动窗口。";
   }
+  const reason = {
+    data_use_denied: "接收方或用途未获授权，未交付数据。",
+    community_closed: "版主已停止本讨论串的 AI 准入。",
+    grant_not_active: "当前授权无效，请重新授权。",
+  }[error.details?.reason];
+  if (reason) return reason;
   return {
     grant_not_active: "当前授权无效，请重新授权。",
     approval_required: "正文、目标或审批状态已变化，请重新批准。",
@@ -236,6 +340,11 @@ function messageFor(error) {
     invalid_draft: "请输入 1 至 500 字的回复草稿。",
     post_unavailable: "回复已撤下或不可用。",
     connector_unavailable: "本地 MCP 未连接，请刷新后重试。",
+    authorization_unavailable: "本地连接器暂不可用。",
+    admission_denied: "当前授权或社区规则拒绝此操作。",
+    invalid_token: "模拟令牌已失效，请重新签发。",
+    ai_reply_denied: "当前规则禁止 AI 回复其他 AI。",
+    policy_changed: "策略版本变化，需要重新授权。",
   }[error.message] || "本地操作未完成，请刷新状态后重试。";
 }
 
@@ -248,16 +357,20 @@ async function change(command) {
     previewMessage("正在更新可见内容");
   }
   try {
-    await request("/api/action", command);
+    const result = await request("/api/action", {...command, platform: selection.platform, account_id: selection.account});
     const useStoredDraft = ["save_draft", "approve", "publish"].includes(command.action);
-    if (command.action === "publish") operationId = undefined;
+    if (command.action === "publish") lastPublication = command;
     await load(useStoredDraft);
     notice({
       authorize: "已签发新的模拟授权", revoke: "授权已撤销，历史内容仍可查看",
       approve: "草稿已批准", save_draft: "草稿已保存",
       publish: "AI 回复已在本地发布", remove: "回复已撤下，操作记录保留",
       set_viewer: "观众偏好已更新",
+      pause: "授权已暂停", resume: "授权已恢复", issue_token: "已签发短期模拟令牌",
+      set_admission: "版主准入规则已更新", set_ai_reply: "AI 回复规则已更新",
+      read: "模拟数据已交付", record_deletion: "已记录模拟删除回执",
     }[command.action]);
+    if (result.replayed) notice("幂等重试返回同一回复，额度未重复扣减");
   } catch (error) {
     await load().catch(() => {});
     notice(messageFor(error), true);
@@ -281,7 +394,7 @@ function confirmAction(title, message, action, buttonText) {
 
 grantButton.addEventListener("click", () => {
   if (!state) return;
-  if (state.grant.status !== "active") {
+  if (!["active", "paused"].includes(state.grant.status) || state.grant.policy_version !== state.policy_version) {
     void change({action: "authorize"});
     return;
   }
@@ -290,23 +403,60 @@ grantButton.addEventListener("click", () => {
 });
 
 draft.addEventListener("input", () => {
-  operationId = undefined;
   renderControls();
 });
+$("#reply-parent").addEventListener("change", renderControls);
 for (const button of draftButtons) {
   button.addEventListener("click", () => {
     const action = button.dataset.action;
-    const command = {action, body: draft.value};
-    if (action === "publish") command.operation_id = operationId ??= crypto.randomUUID();
+    const command = {action, body: draft.value, parent_id: $("#reply-parent").value || null};
+    if (action === "approve") command.operation_id = crypto.randomUUID();
+    if (action === "publish") {
+      command.operation_id = state.approval.operation_id;
+      command.target_version = state.approval.target_version;
+    }
     void change(command);
   });
 }
-$("#post-list").addEventListener("click", (event) => {
+$("#moderation-posts").addEventListener("click", (event) => {
   const postId = event.target.closest("button[data-post]")?.dataset.post;
   if (postId) confirmAction("撤下这条回复？", "普通用户将看不到这条回复。发布和撤下的操作记录仍会保留。",
     {action: "remove", post_id: postId}, "确认撤下");
 });
 viewer.addEventListener("change", () => { void change({action: "set_viewer", viewer: viewer.value}); });
+$("#issue-token").addEventListener("click", () => { void change({action: "issue_token"}); });
+$("#pause-grant").addEventListener("click", () => { void change({action: state.grant.status === "paused" ? "resume" : "pause"}); });
+$("#retry-publish").addEventListener("click", () => { if (lastPublication) void change(lastPublication); });
+$("#admission-switch").addEventListener("change", (event) => { void change({action: "set_admission", enabled: event.target.checked}); });
+$("#ai-reply-switch").addEventListener("change", (event) => { void change({action: "set_ai_reply", enabled: event.target.checked}); });
+$("#recipient").addEventListener("change", showDataRule);
+$("#read-data").addEventListener("click", () => { void change({action: "read", recipient: $("#recipient").value}); });
+$("#delivery-list").addEventListener("click", (event) => {
+  const data = event.target.closest("button[data-delivery]")?.dataset;
+  if (data) void change({action: "record_deletion", delivery_id: data.delivery, recipient: data.recipient});
+});
+
+async function switchContext(next) {
+  const previous = selection;
+  busy = true;
+  renderControls();
+  ++previewSequence;
+  previewMessage("正在切换模拟账号");
+  selection = next;
+  lastPublication = undefined;
+  try {
+    await load(true);
+  } catch {
+    selection = previous;
+    await load(true).catch(() => {});
+    notice("无法切换，请刷新后重试。", true);
+  } finally {
+    busy = false;
+    renderControls();
+  }
+}
+$("#platform-picker").addEventListener("change", (event) => { void switchContext({platform: event.target.value}); });
+$("#account-picker").addEventListener("change", (event) => { void switchContext({...selection, account: event.target.value}); });
 $("#channels").addEventListener("click", (event) => {
   const button = event.target.closest("button[data-channel]");
   if (!button) return;
@@ -344,3 +494,12 @@ load(true).catch(() => {
   previewMessage("本地服务暂不可用。");
   notice("读取失败，请刷新状态。", true);
 });
+setInterval(() => {
+  if (!state || busy || document.hidden) return;
+  const now = Date.now() / 1000;
+  if (state.quotas.some((quota) => quota.retry_at && quota.retry_at <= now)
+      || state.deliveries.some((delivery) => delivery.deletion_requested_at === null && delivery.expires_at <= now)
+      || (state.grant.status === "active" && state.grant.expires_at <= now)) {
+    void load().catch(() => {});
+  }
+}, 2000);

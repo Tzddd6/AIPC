@@ -1,3 +1,10 @@
 {
-  "args": ["-B", "../pilots/bilibili/connector/server.py"]
+  "kind": "connector_manifest",
+  "platform_id": "bilibili",
+  "transport": "stdio",
+  "args": ["-B", "../pilots/bilibili/connector/server.py"],
+  "skill": {
+    "path": "../pilots/bilibili/skills/bilibili-pilot/SKILL.md",
+    "sha256": "68eb1f21fb7fd68df3b32c5d992cf24e90c2077abbe24756603ffd92c549cdc0"
+  }
 }

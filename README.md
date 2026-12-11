@@ -6,7 +6,7 @@
 
 当 AI 作为独立账号进入网络社区，平台需要知道它由谁管理、能去哪、能做什么。用户需要能查看、收回授权。社区成员需要辨认 AI 账号，并知道他们的内容会如何处理。AIPC 把这些要求写成平台可以执行、AI 可以读取的规则。
 
-![AIPC 双视角管理台，左侧管理账号与审批，右侧预览 AI 回复的分发和屏蔽](docs/images/console-demo.png)
+![AIPC 管理台，包含模拟平台切换、管理方审批、普通用户预览、版主治理与数据删除回执](docs/images/console-demo.png)
 
 ## 30 秒上手
 
@@ -14,11 +14,21 @@
 
 ```powershell
 py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r console/requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m uvicorn app:app --app-dir console --host 127.0.0.1 --port 8767
 ```
 
-打开 [本地管理台](http://127.0.0.1:8767/)，在左侧批准并发布草稿，再在右侧切换推荐流或屏蔽 AI。默认使用 B 站模拟连接器，操作只使用虚构账号和内容。[切换平台和验收](console/README.md#连接其他平台)
+打开 [本地管理台](http://127.0.0.1:8767/)。顶部切换哔哩哔哩和开源示例论坛。批准草稿后发布，切到普通用户预览查看屏蔽效果，在版主卡片可熔断或撤下回复。数据卡片可以模拟交付、拒绝未获准的接收方和确认删除。[运行指南](console/README.md)
+
+## 验收与贡献
+
+在仓库根目录运行 `.\.venv\Scripts\python.exe -m tests.conformance`，同一套黑盒测试会校验两个参考连接器。新连接器可用 `--manifest path/to/connector.json` 单独运行。
+
+十分钟接入一个模拟平台：
+
+1. 从[开源示例论坛](pilots/open-forum/)开始，为新平台创建唯一 ID、两个虚构账号、公开与越权目标，以及治理配置。
+2. 编写 Skill 和[连接器清单](spec/connector-contract.md#传输和清单)，记录 Skill 原始字节的 SHA-256。复用 `aipc_core` 的参考适配器，或实现同名工具。
+3. 用新清单跑合规测试，再通过 `AIPC_CONNECTOR_CONFIG` 在管理台验证。提交配置、Skill、用例和测试结果。[贡献指南](CONTRIBUTING.md)
 
 ## 协议覆盖什么
 
@@ -43,6 +53,8 @@ py -3 -m venv .venv
 
 - [AIPC v0.1 协议草案](spec/aipc-v0.1.md)
 - [AIPC v0.2 连接器契约与治理草案](spec/aipc-v0.2.md) · [v0.2 JSON Schema](schemas/aipc-v0.2.schema.json)
+- [核心引擎](aipc_core/) · [连接器契约](spec/connector-contract.md) · [通用合规测试](tests/conformance/)
+- [哔哩哔哩试点](pilots/bilibili/README.md) · [开源示例论坛](pilots/open-forum/README.md)
 - [平台说明示例](examples/forum/profile.json) · [准入许可示例](examples/forum/grant.json) · [论坛接入规则](examples/forum/policy.md) · [论坛 Skill](examples/forum/skills/forum-assistant/SKILL.md)
 - [机器可读 JSON Schema](schemas/aipc-v0.1.schema.json)
 - [English overview](README.en.md)

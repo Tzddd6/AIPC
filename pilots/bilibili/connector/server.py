@@ -2,14 +2,15 @@
 
 import json
 from pathlib import Path
+import sys
 from typing import Annotated, Literal
 
-from mcp.server import MCPServer
 from mcp.types import ToolAnnotations
 from pydantic import Field
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from aipc_core.adapters import demo_engine, dispatch, run, server_for
 
-server = MCPServer("AIPC Bilibili Pilot", version="0.2.0")
 simulation = ToolAnnotations(
     read_only_hint=True,
     destructive_hint=False,
@@ -37,17 +38,24 @@ DEMO_REPLY = {
     "author_type": "ai",
     "body": "这是一条带有 AI 身份标记的本地模拟回复。",
 }
-PUBLISH_LIMITS = {limit["id"]: limit["max_posts"] for limit in PROFILE["governance"]["rate_limits"]}
+PUBLISH_LIMITS = {limit["id"]: limit["max_posts"] for limit in PROFILE["governance"]["rate_limits"]
+                  if limit["scope"] != "target_all_ai"}
 OPEN_CHANNELS = PROFILE["governance"]["delivery"]["allowed_channels"]
 
 
-@server.tool(annotations=simulation)
 def aipc_status() -> dict[str, object]:
-    """Return the AIPC v0.2 simulation profile and governance policy."""
-    return PROFILE
+    """Return the previous static preview profile for legacy clients."""
+    policy = PROFILE["governance"]
+    return {
+        **{key: PROFILE[key] for key in ("kind", "protocol_version", "environment", "platform", "account", "target")},
+        "governance": {
+            **{key: policy[key] for key in ("delivery", "retention")},
+            "rate_limits": [row for row in policy["rate_limits"] if row["id"] in PUBLISH_LIMITS],
+            "approval": {**policy["approval"], "bind": [field for field in policy["approval"]["bind"] if field != "operation_id"]},
+        },
+    }
 
 
-@server.tool(annotations=simulation)
 def aipc_read_target(target_id: str, grant_status: GrantState) -> dict[str, object]:
     """Read the designated sample target if the simulated grant is active."""
     result = {"environment": "simulation", "allowed": False}
@@ -58,7 +66,6 @@ def aipc_read_target(target_id: str, grant_status: GrantState) -> dict[str, obje
     return {"environment": "simulation", "allowed": True, "target": DEMO_TARGET}
 
 
-@server.tool(annotations=simulation)
 def aipc_preview_publish(
     target_id: str,
     target_version: str,
@@ -84,7 +91,6 @@ def aipc_preview_publish(
     return {"environment": "simulation", "allowed": True}
 
 
-@server.tool(annotations=simulation)
 def aipc_preview_delivery(
     channel: DeliveryChannel,
     viewer: ViewerPreference,
@@ -101,7 +107,6 @@ def aipc_preview_delivery(
     return {"environment": "simulation", "visible": True}
 
 
-@server.tool(annotations=simulation)
 def get_bilibili_pilot_status() -> dict[str, object]:
     """Identify the local simulation, supported fixture, and trial limits."""
     return {
@@ -115,7 +120,6 @@ def get_bilibili_pilot_status() -> dict[str, object]:
     }
 
 
-@server.tool(annotations=simulation)
 def read_bilibili_demo_submission(
     submission_id: str,
     simulated_grant: GrantState,
@@ -131,7 +135,6 @@ def read_bilibili_demo_submission(
     }
 
 
-@server.tool(annotations=simulation)
 def preview_bilibili_demo_publish(
     simulated_grant: GrantState,
     approved: bool,
@@ -153,7 +156,6 @@ def preview_bilibili_demo_publish(
     return decision
 
 
-@server.tool(annotations=simulation)
 def preview_bilibili_demo_delivery(
     channel: DeliveryChannel,
     viewer: ViewerPreference,
@@ -164,5 +166,34 @@ def preview_bilibili_demo_delivery(
     return {**decision, "reply": DEMO_REPLY} if decision["visible"] else decision
 
 
+def create_server(engine):
+    # Legacy flat inputs address only static fictional samples. The standard
+    # request envelope always enters the signed, transactional engine.
+    def read(request: dict | None = None, target_id: str = "", grant_status: GrantState = "revoked") -> dict[str, object]:
+        if request is not None:
+            return dispatch(engine, "aipc_read_target", request)[0]
+        return aipc_read_target(target_id, grant_status)
+
+    def publish(request: dict | None = None, target_id: str = "", target_version: str = "",
+                grant_status: GrantState = "revoked", approved: bool = False,
+                usage: dict[str, Count] | None = None) -> dict[str, object]:
+        if request is not None:
+            return dispatch(engine, "aipc_preview_publish", request)[0]
+        return aipc_preview_publish(target_id, target_version, grant_status, approved, usage or {})
+
+    def delivery(request: dict | None = None, channel: DeliveryChannel = "thread",
+                 viewer: ViewerPreference = "show", content_state: ContentState = "draft") -> dict[str, object]:
+        if request is not None:
+            return dispatch(engine, "aipc_preview_delivery", request)[0]
+        return aipc_preview_delivery(channel, viewer, content_state)
+
+    server = server_for(engine, {"aipc_read_target": read, "aipc_preview_publish": publish, "aipc_preview_delivery": delivery})
+    for legacy in (aipc_status, get_bilibili_pilot_status, read_bilibili_demo_submission,
+                   preview_bilibili_demo_publish, preview_bilibili_demo_delivery):
+        server.add_tool(legacy, annotations=simulation)
+    return server
+
+
 if __name__ == "__main__":
-    server.run(transport="stdio")
+    engine = demo_engine(Path(__file__).resolve().parent)
+    run(engine, create_server(engine))

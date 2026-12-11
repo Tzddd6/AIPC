@@ -1,0 +1,5 @@
+[
+  { "id": "demo-video-001", "version": "demo-thread-v1", "public": true, "resource": "mock-bilibili/help", "author_type": "human", "title": "AIPC 社区试点演示稿件", "published_at": "2026-12-11T02:00:00Z", "body": "本地样例稿件，仅用于演示 AIPC 准入和数据交付。" },
+  { "id": "demo-other-video", "version": "v1", "public": true, "resource": "mock-bilibili/elsewhere", "author_type": "human", "title": "其他分区样例", "published_at": "2026-12-11T02:00:00Z", "body": "超出许可分区。" },
+  { "id": "demo-private-video", "version": "v1", "public": false, "resource": "mock-bilibili/help", "author_type": "human", "title": "私密样例", "published_at": "2026-12-11T02:00:00Z", "body": "私密目标。" }
+]
