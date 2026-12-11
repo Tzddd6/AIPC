@@ -27,6 +27,8 @@ py -3 -m venv .venv
 
 ## 连接其他平台
 
+可以通过 `AIPC_CONNECTOR_CONFIG` 单独加载 Discourse 模拟社区，体验主题分页、楼中楼审批和越权拒绝。[Discourse 启动与演练说明](../pilots/discourse/README.md)
+
 按[连接器契约](../spec/connector-contract.md)实现工具，准备一个可信的本地 JSON 清单。stdio 清单相对路径以清单目录为基准，省略 `command` 会使用管理台的 Python。HTTP 仅允许配置本机回环地址。两种方式都核对 Skill 原始字节 SHA-256 和连接器返回的平台 ID。
 
 ~~~powershell

@@ -1,0 +1,10 @@
+{
+  "kind": "connector_manifest",
+  "platform_id": "discourse",
+  "transport": "stdio",
+  "args": ["-B", "server.py"],
+  "skill": {
+    "path": "../skills/discourse-simulation/SKILL.md",
+    "sha256": "9d1e1a78488602498f5969e042785f404eb16cd6bae960465ddd64db9e9c8c87"
+  }
+}
