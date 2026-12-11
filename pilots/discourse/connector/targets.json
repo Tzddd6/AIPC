@@ -1,0 +1,38 @@
+[
+  {
+    "id": "discourse-topic-431",
+    "version": "topic-431-v1",
+    "public": true,
+    "resource": "discourse/category-8",
+    "author_type": "human",
+    "title": "新成员如何在互助分类求助？",
+    "published_at": "2026-12-11T02:00:00Z",
+    "body": "虚构的互助分类置顶讨论，欢迎分享提问、补充背景和整理解决方案的经验。",
+    "comments": [
+      { "id": "discourse-topic-431-post-2", "parent_id": null, "author_type": "human", "summary": "成员建议每个问题写清楚想达到的结果。", "created_at": 1796954401 },
+      { "id": "discourse-topic-431-post-3", "parent_id": "discourse-topic-431-post-2", "author_type": "human", "summary": "回复第 2 帖，建议附上一段可复现的最小示例。", "created_at": 1796954402 },
+      { "id": "discourse-topic-431-post-4", "parent_id": null, "author_type": "human", "summary": "成员询问解决后怎样标记答案。", "created_at": 1796954403 },
+      { "id": "discourse-topic-431-post-5", "parent_id": "discourse-topic-431-post-4", "author_type": "human", "summary": "回复第 4 帖，建议先确认答案能解决原问题。", "created_at": 1796954404 }
+    ]
+  },
+  {
+    "id": "discourse-topic-432",
+    "version": "topic-432-v1",
+    "public": true,
+    "resource": "discourse/category-12",
+    "author_type": "human",
+    "title": "活动分类测试主题",
+    "published_at": "2026-12-11T02:00:00Z",
+    "body": "虚构的公开主题，用于验证分类的授权范围。"
+  },
+  {
+    "id": "discourse-topic-433",
+    "version": "topic-433-v1",
+    "public": false,
+    "resource": "discourse/category-8",
+    "author_type": "human",
+    "title": "定向可见的测试主题",
+    "published_at": "2026-12-11T02:00:00Z",
+    "body": "虚构的私密主题，用于验证可见性限制。"
+  }
+]

@@ -9,18 +9,20 @@ from uuid import uuid4
 
 from starlette.testclient import TestClient
 
-from app import app, VALIDATOR
+from app import app, ROOT, VALIDATOR
 
 
 BODY = "这是一条供验收使用的模拟回复。"
 
 
-class AccountConsoleTest(TestCase):
+class ConsoleTestCase(TestCase):
+    connector_config = ""
+
     def setUp(self):
         workspace = self.enterContext(TemporaryDirectory())
         self.enterContext(patch.dict("os.environ", {
             "AIPC_STORE": str(Path(workspace) / "state.db"),
-            "AIPC_CONNECTOR_CONFIG": "",
+            "AIPC_CONNECTOR_CONFIG": self.connector_config,
         }))
         self.console_lifespan = self.enterContext(ExitStack())
         self.start_console()
@@ -40,6 +42,8 @@ class AccountConsoleTest(TestCase):
     def preview(self, channel="thread", **params):
         return self.client.get("/api/preview", params={"channel": channel, **params}).json()
 
+
+class AccountConsoleTest(ConsoleTestCase):
     def test_approval_body_idempotency_and_retained_usage(self):
         self.assertTrue(self.state()["skill_verified"])
         operation_id = str(uuid4())
@@ -205,3 +209,46 @@ class AccountConsoleTest(TestCase):
         self.action("record_deletion", delivery_id=delivery_id, recipient="demo-model")
         trace = self.client.get("/api/audit", params={"operation_id": draft_id}).json()["events"]
         self.assertTrue({"comments_listed", "approve", "publish", "remove", "data_deleted"} <= {event["action"] for event in trace})
+
+
+class DiscourseConsoleTest(ConsoleTestCase):
+    connector_config = str(ROOT / "pilots" / "discourse" / "connector" / "connector.json")
+
+    def test_custom_connector_reads_nested_comments_and_requires_approval(self):
+        initial = self.state()
+        self.assertEqual([item["id"] for item in initial["platforms"]], ["discourse"])
+        self.assertTrue(initial["connector_connected"])
+        self.assertTrue(initial["skill_verified"])
+        self.assertEqual(len(initial["accounts"]), 2)
+        self.assertEqual(initial["target_id"], "discourse-topic-431")
+
+        first = self.action("list_comments", recipient="demo-model", page_size=3)
+        self.assertTrue(first["next_cursor"])
+        second = self.action("list_comments", recipient="demo-model", page_size=3, cursor=first["next_cursor"])
+        self.assertTrue(second["comments"])
+        first_ids = {comment["comment_id"] for comment in first["comments"]}
+        self.assertTrue(first_ids.isdisjoint(comment["comment_id"] for comment in second["comments"]))
+        for page in (first, second):
+            VALIDATOR.validate(page)
+
+        nested_id = "discourse-topic-431-post-5"
+        page = first if nested_id in first_ids else second
+        nested = next(reply for reply in page["comments"] if reply["comment_id"] == nested_id)
+        self.assertEqual(nested["parent_id"], "discourse-topic-431-post-4")
+        draft_id = self.action("create_draft", body=BODY, parent_id=nested_id, delivery_id=page["delivery"]["id"])["draft_id"]
+        state = self.state()
+        draft = state["drafts"][0]
+        self.assertEqual(draft["id"], draft_id)
+        version = state["target"]["version"]
+        request = {"draft_id": draft_id, "operation_id": draft_id, "body": BODY, "parent_id": nested_id,
+                   "target_version": version}
+        denied = self.action("preview_publish", 403, **request)
+        self.assertEqual(denied["code"], "approval_required")
+        self.action("approve", draft_id=draft_id, draft_revision=draft["revision"], target_version=version)
+        post_id = self.action("publish", **request)["post_id"]
+        published = next(post for post in self.state()["posts"] if post["id"] == post_id)
+        self.assertEqual(published["parent_id"], nested_id)
+        self.assertIn(post_id, {post["id"] for post in self.preview()["posts"]})
+
+        denied = self.action("list_comments", 403, recipient="unlisted-recipient")
+        self.assertEqual(denied["reason"], "data_use_denied")

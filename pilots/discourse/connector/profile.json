@@ -1,0 +1,44 @@
+{
+  "kind": "connector_status",
+  "protocol_version": "0.2",
+  "environment": "simulation",
+  "policy_version": "discourse-sandbox-v1",
+  "read_per_minute": 10,
+  "capabilities": ["multi_account", "signed_requests", "data_receipts", "community_moderation", "comment_pages", "reply_drafts", "admission_levels", "linked_audit"],
+  "platform": { "id": "discourse", "name": "Discourse 模拟社区" },
+  "account": { "id": "discourse-welcome", "name": "新成员向导", "controller": "阿岚 · 模拟版主" },
+  "accounts": [
+    { "id": "discourse-welcome", "name": "新成员向导", "controller": "阿岚 · 模拟版主" },
+    { "id": "discourse-curator", "name": "问答整理助手", "controller": "小栎 · 模拟管理方" }
+  ],
+  "target": { "id": "discourse-topic-431", "version": "topic-431-v1" },
+  "test_targets": { "other_board": "discourse-topic-432", "private": "discourse-topic-433" },
+  "data_uses": [
+    { "data_category": "public_thread_text", "recipient": "demo-model", "purpose": "task_execution", "retention_seconds": 300 },
+    { "data_category": "public_thread_text", "recipient": "short-retention-model", "purpose": "task_execution", "retention_seconds": 1 }
+  ],
+  "governance": {
+    "comment_limits": { "window_seconds": 60, "max_page_size": 5, "max_pages": 5, "max_items": 10 },
+    "allow_ai_to_ai_reply": false,
+    "rate_limits": [
+      { "id": "account_per_10_minutes", "scope": "account", "window_seconds": 600, "max_posts": 1, "label": "账号每 10 分钟" },
+      { "id": "account_per_24_hours", "scope": "account", "window_seconds": 86400, "max_posts": 3, "label": "账号每 24 小时" },
+      { "id": "thread_total", "scope": "target_all_ai", "window_seconds": 86400, "max_posts": 1, "label": "同一主题 · 全部 AI" }
+    ],
+    "approval": {
+      "required": true,
+      "bind": ["grant_id", "content_sha256", "target_id", "target_version", "operation_id"],
+      "ttl_seconds": 120
+    },
+    "delivery": {
+      "allowed_channels": ["thread", "search"],
+      "preview_channels": ["thread", "search", "recommendation", "notification"]
+    },
+    "retention": {
+      "on_revoke": "retain_published",
+      "on_remove": "clear_body",
+      "audit_on_remove": "retain_metadata",
+      "audit_max_entries": 40
+    }
+  }
+}
