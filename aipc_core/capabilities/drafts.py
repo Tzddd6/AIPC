@@ -3,6 +3,11 @@
 from ..errors import Problem
 
 
+def primary_draft_parent(account):
+    approval = account["approval"]
+    return account.get("draft_parent_id", approval["parent_id"] if approval else None)
+
+
 def get_draft(account, draft_id):
     if not isinstance(draft_id, str):
         raise Problem("invalid_request")

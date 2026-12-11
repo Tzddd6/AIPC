@@ -78,6 +78,28 @@ class AccountConsoleTest(TestCase):
         self.assertNotEqual(self.state()["grant"]["id"], original)
         self.assertIsNone(self.state()["approval"])
 
+    def test_primary_draft_saves_reply_target_and_invalidates_approval_on_change(self):
+        initial_parent = "demo-human-001"
+        self.action("save_draft", body=BODY, parent_id=initial_parent)
+        self.assertEqual(self.state()["draft_parent_id"], initial_parent)
+        self.action("approve", body=BODY, parent_id=initial_parent, operation_id="approved-parent")
+
+        self.action("save_draft", body=BODY)
+        saved = self.state()
+        self.assertEqual(saved["draft_parent_id"], initial_parent)
+        self.assertEqual(saved["approval"]["parent_id"], initial_parent)
+
+        next_parent = "demo-human-002"
+        self.action("save_draft", body=BODY, parent_id=next_parent)
+        changed = self.state()
+        self.assertEqual(changed["draft"], BODY)
+        self.assertEqual(changed["draft_parent_id"], next_parent)
+        self.assertIsNone(changed["approval"])
+
+        self.action("approve", body=BODY, parent_id=next_parent, operation_id="new-parent")
+        self.action("publish", body=BODY, parent_id=next_parent, operation_id="new-parent")
+        self.assertIsNone(self.state()["draft_parent_id"])
+
     def test_three_views_two_platforms_and_data_receipts(self):
         open_forum = {"platform": "open-forum"}
         initial = self.state(**open_forum)

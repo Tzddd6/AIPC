@@ -131,6 +131,7 @@ select {
   background-position: calc(100% - 17px) center, calc(100% - 12px) center; background-size: 5px 5px; background-repeat: no-repeat;
 }
 .draft-meta { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); font-size: .81rem; margin: 6px 0 14px; }
+.draft-meta .unsaved { color: #8b4a15; font-weight: 650; }
 #draft-length { white-space: nowrap; }
 .compose-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .compose-actions > div { display: flex; flex-wrap: wrap; gap: 7px; }
