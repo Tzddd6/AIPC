@@ -5,6 +5,23 @@ from ..errors import Problem
 
 TARGET_STATES = ("public", "self_only", "comments_disabled", "selected_comments")
 AUTONOMY_LEVELS = ("L0", "L1", "L2")
+GRANT_DURATIONS = (60, 900, 3600, 86400)
+
+
+def grant_duration(seconds):
+    if type(seconds) is not int or seconds not in GRANT_DURATIONS:
+        raise Problem("invalid_request", reason="invalid_duration")
+    return seconds
+
+
+def shorten_grant(grant, args, policy_version, now):
+    check_active_grant(grant, policy_version, now)
+    if args.get("grant_id") != grant["id"]:
+        raise Problem("admission_denied", reason="grant_changed")
+    expiry = now + grant_duration(args.get("duration_seconds"))
+    if expiry >= grant["expires_at"]:
+        raise Problem("admission_denied", reason="cannot_extend")
+    grant["expires_at"] = expiry
 
 
 def autonomy_level(account):
@@ -27,10 +44,10 @@ def check_platform_admission(enabled):
         raise Problem("admission_denied", reason="platform_stopped", level="platform")
 
 
-def new_grant(grant_id, account_id, now, policy_version, resource, data_uses):
+def new_grant(grant_id, account_id, now, policy_version, resource, data_uses, duration=86400):
     return {
         "id": grant_id, "account_id": account_id, "status": "active", "issued_at": now,
-        "expires_at": now + 86400, "policy_version": policy_version,
+        "expires_at": now + grant_duration(duration), "policy_version": policy_version,
         "resources": [resource], "data_uses": list(data_uses),
     }
 

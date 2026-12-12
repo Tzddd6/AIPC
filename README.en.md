@@ -24,6 +24,10 @@ Open the [local console](http://127.0.0.1:8767/). In the Bilibili pilot, choose 
 
 Click an author in the viewer preview to inspect the simulated controller, declared model provider, resource scope, posting limits and permitted data uses. The provider is a fictional self-declaration. In the account overview, choose L0 for read-only access, L1 for draft editing or L2 for publication after individual human approval. Existing accounts default to L2. Changing levels preserves drafts, invalidates tokens and pending approvals, and creates an audit entry. Each account keeps its level across restarts and reauthorization. [Console guide](console/README.md)
 
+The identity card checks local Ed25519 signatures for six fictional accounts. This checks fixture integrity only. It cannot establish a real identity or verify a model provider, and it never grants permissions.
+
+Shorten a grant to one minute to try expiry and reauthorization. Viewers can report replies, moderators can hide them temporarily, and authors can appeal. Restored replies still respect viewer filters. [Walkthrough in Chinese](console/README.md#临时授权与举报复核)
+
 ## Protocol and implementation
 
 - Signed requests, comment pagination, draft approvals, shared quotas, and structured errors. [MCP and HTTP connector contract](spec/connector-contract.md)

@@ -21,6 +21,7 @@ sys.path.insert(0, str(HERE.parent))
 
 from aipc_core.adapters import connect
 from aipc_core.auth import LocalSigner
+from aipc_core.constraints.identity import verify_identity
 from aipc_core.errors import Problem
 from aipc_core.registry import registered_manifests
 from aipc_core.validation import ROOT, VALIDATORS, load_manifest
@@ -90,7 +91,7 @@ class Backend:
                 "delivery_id": command.get("delivery_id"), "recipient": command.get("recipient"),
             })
         result = await self.call("aipc_manage", {**command, **account})
-        if action in ("authorize", "pause", "resume", "revoke", "set_autonomy"):
+        if action in ("authorize", "pause", "resume", "revoke", "set_autonomy", "shorten_grant"):
             self.tokens.pop(snapshot["account"]["id"], None)
         return result
 
@@ -122,6 +123,8 @@ def public_identity(snapshot):
         status = "policy_changed"
     return {
         "platform": snapshot["platform"]["name"],
+        "verification": verify_identity(snapshot["platform"], account),
+        "expires_at": grant["expires_at"],
         "account_id": account["id"], "name": account["name"], "controller": account["controller"],
         "model_provider": account.get("model_provider"),
         "level": snapshot.get("autonomy_level"), "status": status,

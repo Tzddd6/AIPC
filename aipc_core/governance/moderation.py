@@ -4,6 +4,48 @@ from ..errors import Problem
 from ..constraints.grant import TARGET_STATES
 
 
+REPORT_REASONS = {"spam": "重复刷屏", "misleading": "误导信息", "harassment": "骚扰攻击"}
+REVIEW_ACTIONS = {
+    "dismiss_report": ("pending", "dismissed", "驳回举报"),
+    "hide_reported": ("pending", "hidden", "暂时隐藏"),
+    "appeal": ("hidden", "appealed", "作者申请复核"),
+    "restore_post": ("appealed", "restored", "申诉通过，恢复展示"),
+    "uphold_report": ("appealed", "removed", "维持处理，撤下回复"),
+}
+
+
+def visible_posts(state):
+    reports = state.get("reports", {})
+    return [post for post in state["posts"]
+            if reports.get(post["id"], {}).get("status") not in ("hidden", "appealed")]
+
+
+def review_post(state, action, args, account_id, now):
+    post_id = args.get("post_id")
+    post = next((item for item in state["posts"] if item["id"] == post_id), None)
+    if post is None or post["removed_at"] is not None:
+        raise Problem("not_found")
+    reports = state.setdefault("reports", {})
+    report = reports.get(post_id)
+    if action == "report":
+        reason = args.get("reason")
+        if not isinstance(reason, str) or reason not in REPORT_REASONS:
+            raise Problem("invalid_request")
+        if report:
+            raise Problem("admission_denied", reason="already_reported")
+        reports[post_id] = {"status": "pending", "reason": reason, "updated_at": now}
+        return post, "收到举报 · " + REPORT_REASONS[reason]
+    previous, following, label = REVIEW_ACTIONS[action]
+    if not report or report["status"] != previous:
+        raise Problem("admission_denied", reason="review_changed")
+    if action == "appeal" and account_id != post["account_id"]:
+        raise Problem("admission_denied", reason="author_only")
+    if following == "removed":
+        withdraw_post(state["posts"], post_id, now)
+    report.update(status=following, updated_at=now)
+    return post, label
+
+
 def set_community_rule(community, action, enabled):
     if type(enabled) is not bool:
         raise Problem("invalid_request")

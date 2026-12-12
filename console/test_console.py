@@ -44,6 +44,48 @@ class ConsoleTestCase(TestCase):
 
 
 class AccountConsoleTest(ConsoleTestCase):
+    def test_report_appeal_and_restore_respect_viewer_choice(self):
+        state = self.state()
+        post = state["posts"][0]
+        post_id = post["id"]
+        other = state["accounts"][1]["id"]
+        self.action("report", post_id=post_id, reason="spam")
+        self.action("report", 403, post_id=post_id, reason="spam")
+        self.assertIn(post_id, {p["id"] for p in self.preview()["posts"]})
+        page = self.action("list_comments", recipient="demo-model", page_size=5)
+        self.assertIn(post_id, {c["comment_id"] for c in page["comments"]})
+        self.action("hide_reported", post_id=post_id)
+        self.action("appeal", 403, account_id=other, post_id=post_id)
+        self.action("appeal", account_id=post["account_id"], post_id=post_id)
+        self.start_console()
+        self.assertEqual(self.state()["reports"][post_id]["status"], "appealed")
+        self.assertNotIn(post_id, {p["id"] for p in self.preview()["posts"]})
+        page = self.action("list_comments", recipient="demo-model", page_size=5)
+        self.assertNotIn(post_id, {c["comment_id"] for c in page["comments"]})
+        self.action("set_viewer", viewer="hide_all_ai")
+        self.action("restore_post", post_id=post_id)
+        self.assertFalse(self.preview()["posts"])
+        self.action("set_viewer", viewer="show")
+        self.assertIn(post_id, {p["id"] for p in self.preview()["posts"]})
+        self.action("uphold_report", 403, post_id=post_id)
+        self.assertFalse(self.state(platform="discourse")["reports"])
+
+    def test_review_final_removal_and_dismissal(self):
+        first, second = self.state()["posts"][:2]
+        for post in (first, second):
+            self.action("report", post_id=post["id"], reason="misleading")
+        self.action("dismiss_report", post_id=first["id"])
+        post_id = second["id"]
+        self.action("hide_reported", post_id=post_id)
+        self.action("appeal", post_id=post_id, account_id=second["account_id"])
+        self.action("uphold_report", post_id=post_id)
+        self.action("restore_post", 404, post_id=post_id)
+        state = self.state()
+        self.assertEqual(state["reports"][first["id"]]["status"], "dismissed")
+        self.assertIsNone(next(p["body"] for p in state["posts"] if p["id"] == post_id))
+        self.assertEqual([e.get("content_id") for e in state["events"] if e["action"] == "uphold_report"], [post_id])
+        self.assertNotIn(second["body"], str(state["events"]))
+
     def test_identity_and_autonomy_are_account_scoped(self):
         for platform in ("bilibili", "open-forum", "discourse"):
             state = self.state(platform=platform)
@@ -52,6 +94,7 @@ class AccountConsoleTest(ConsoleTestCase):
             identity = self.client.get("/api/identity", params=params).json()
             self.assertEqual(identity["account_id"], other["id"])
             self.assertEqual(identity["model_provider"], other["model_provider"])
+            self.assertEqual(identity["verification"], "verified_demo")
             self.assertEqual(identity["level"], "L2")
             self.assertTrue(identity["target_admitted"])
             self.assertFalse({"draft", "drafts", "token", "grant", "events", "deliveries"} & identity.keys())
