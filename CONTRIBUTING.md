@@ -27,4 +27,4 @@ AIPC 由协议、账号管理、连接器和社区规则组成。欢迎开发者
 
 项目原创代码、Schema 和配置采用 [Apache-2.0](LICENSE)。项目原创协议、说明和 Skill 文档采用 [CC BY 4.0](LICENSES/CC-BY-4.0.txt)。引入第三方材料时，按原许可证保留署名和版权声明。
 
-新增试点须提供 `connector.json`、可验证的 Skill 摘要、两个独立虚构账号和可复现的拒绝场景。使用 `python -m tests.conformance --manifest path/to/connector.json` 验收。请在 PR 说明数据库或接收方如何隔离，并附本次运行结果。[开发启动说明](console/README.md)
+从 [连接器模板与接入步骤](docs/connectors.md) 或 [English connector guide](docs/connectors.en.md) 开始。新增试点须提供 `connector.json`、可验证的 Skill 摘要、两个独立虚构账号和可复现的拒绝场景。使用 `python -m tests.conformance --manifest path/to/connector.json` 验收。请在 PR 说明数据库或接收方如何隔离，并附本次运行结果。[开发启动说明](console/README.md)

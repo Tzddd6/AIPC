@@ -4,7 +4,7 @@
 
 ## 打开管理台
 
-在仓库根目录按管理台文档安装依赖，再用 `AIPC_CONNECTOR_CONFIG` 加载此清单。[管理台启动说明](../../console/README.md)
+在仓库根目录按管理台文档安装依赖，直接启动并从顶部选择 Discourse。以下命令适用于只加载 Discourse 的情况。[管理台启动说明](../../console/README.md)
 
 **Windows PowerShell**
 

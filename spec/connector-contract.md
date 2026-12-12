@@ -35,7 +35,7 @@
 ## 评论、草稿与治理
 
 - 评论按 `created_at` 和 ID 倒序排列。首次调用省略 `cursor`，后续只用同一目标的 `next_cursor`，返回 `null` 时到达末页。游标锚已撤下时重新从第一页读取。摘要只含 `comment_id`、`parent_id`、`author_type`、脱敏摘要与时间。返回的目标正文和评论页显式标记 `content_trust: "untrusted_community_text"`，权限、审批和接收方由可信状态及签名请求独立判定。
-- 两个参考连接器通过 `comment_limits` 配置账号级共享滚动窗口，默认 60 秒内最多 5 页、10 条，单页最多 5 条。相同账号的两个连接器、令牌和 Grant 共用分页额度。单页过大时按响应里的 `max_page_size` 缩小请求。
+- 默认试点通过 `comment_limits` 配置账号级共享滚动窗口，默认 60 秒内最多 5 页、10 条，单页最多 5 条。相同账号的两个连接器、令牌和 Grant 共用分页额度。单页过大时按响应里的 `max_page_size` 缩小请求。
 - `create_draft` 接收 `body`、可选 `target_id`、`parent_id`、`delivery_id` 并返回 `draft_id`。`edit_draft` 接收 `draft_id`、正文和父评论，也可更新关联交付 ID。`cancel_draft` 接收 `draft_id`。队列审批传 `draft_id`、`draft_revision` 和当前 `target_version`。预演与发布同时传 `draft_id` 和同值的 `operation_id`，提交批准时绑定的正文和父评论。修改草稿作废该条审批，其他草稿可以各自审批。当前草稿可用 `save_draft` 保存，省略 `parent_id` 时保留已保存的回复对象，传入 `null` 时改为回复原讨论。
 - 准入按平台、账号、稿件逐级核对。模拟管理端可用 `set_platform_admission`、`pause`、`set_admission`，分别调整对应范围。`set_target_state` 接收 `public`、`self_only`、`comments_disabled` 或 `selected_comments`。状态切换更新目标版本。精选评论需要版主用 `set_selected_comments_approval` 显式开启特批，且仍只读可见评论。停服、暂停和撤销不会删除已公开的历史内容。
 - `set_viewer` 设置作者级 AI 屏蔽，`set_work_filter` 独立隐藏 `contains_ai_generated_content` 的作品。每个布尔开关使用 `enabled`。已交付摘要产生 `delivery_id`，草稿、审批、发布和撤下使用 `operation_id`。如创建时关联同一 Grant 和目标的交付 ID，可串查读取、审批、发布、撤下及删除回执。审计只保存元数据。

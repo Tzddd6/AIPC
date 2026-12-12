@@ -7,21 +7,22 @@ from starlette.testclient import TestClient
 from aipc_core.adapters import connect, http_app
 from aipc_core.auth import LocalSigner
 from aipc_core import Engine
+from aipc_core.registry import registered_manifests
 from aipc_core.store import SQLiteStore
 from aipc_core.validation import ROOT, VALIDATORS
 from tests.test_core import profile_and_targets
 
 
 class StdioTest(IsolatedAsyncioTestCase):
-    async def test_both_manifest_and_signed_read(self):
-        for platform in ("bilibili", "open-forum"):
+    async def test_registered_manifests_and_signed_read(self):
+        for manifest in registered_manifests():
+            platform = manifest.parent.parent.name
             with self.subTest(platform=platform), TemporaryDirectory() as temporary:
-                manifest = ROOT / "pilots" / platform / "connector" / "connector.json"
                 async with connect(manifest, Path(temporary) / "test.db") as connector:
                     status = await connector.call("aipc_get_status")
                     VALIDATORS["0.2"].validate(status)
                     self.assertEqual(status["platform"]["id"], platform)
-                    self.assertEqual(len(status["accounts"]), 2)
+                    self.assertGreaterEqual(len(status["accounts"]), 2)
                     before = await connector.call("aipc_snapshot")
                     signer = LocalSigner()
                     issued = await connector.call("aipc_issue_token", {

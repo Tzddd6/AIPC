@@ -10,10 +10,8 @@ from uuid import uuid4
 from aipc_core.adapters import connect
 from aipc_core.auth import LocalSigner
 from aipc_core.errors import Problem
-from aipc_core.validation import ROOT, VALIDATORS, load_manifest
-
-
-DEFAULTS = tuple(ROOT / "pilots" / name / "connector" / "connector.json" for name in ("bilibili", "open-forum"))
+from aipc_core.registry import registered_manifests
+from aipc_core.validation import VALIDATORS, load_manifest
 
 
 class Contract(IsolatedAsyncioTestCase):
@@ -31,8 +29,17 @@ class Contract(IsolatedAsyncioTestCase):
             async with connect(self.manifest, path) as first, connect(self.manifest, path) as second:
                 status = await first.call("aipc_get_status")
                 VALIDATORS["0.2"].validate(status)
+                self.assertEqual(status["kind"], "connector_status")
                 self.assertEqual(status["platform"]["id"], load_manifest(self.manifest)["platform_id"])
                 self.assertEqual((await second.call("aipc_get_status"))["platform"], status["platform"])
+                accounts = [entry["id"] for entry in status["accounts"]]
+                self.assertGreaterEqual(len(accounts), 2, "Provide at least two simulated AI accounts")
+                self.assertEqual(len(set(accounts)), len(accounts), "Account IDs must be unique")
+                self.assertEqual(status["account"]["id"], accounts[0], "Put the default account first")
+                targets = {status["target"]["id"], *status["test_targets"].values()}
+                self.assertEqual(len(targets), 3, "Use distinct authorized, out-of-scope and private targets")
+                self.assertTrue(status["data_uses"], "Declare recipients for simulated reads")
+                self.assertTrue(status["governance"]["delivery"]["allowed_channels"], "Enable a preview channel")
                 yield first, second, status
 
     async def token(self, client, account=None, ttl=300):
@@ -202,7 +209,7 @@ class Contract(IsolatedAsyncioTestCase):
 def main():
     parser = argparse.ArgumentParser(description="Run AIPC v0.2 black-box connector conformance")
     parser.add_argument("--manifest", type=Path, action="append", help="Trusted local manifest; repeat for multiple connectors")
-    paths = parser.parse_args().manifest or DEFAULTS
+    paths = parser.parse_args().manifest or registered_manifests()
     cases = TestLoader().getTestCaseNames(Contract)
     suite = TestSuite(Contract(case, path.resolve()) for path in paths for case in cases)
     return 0 if TextTestRunner(verbosity=2).run(suite).wasSuccessful() else 1

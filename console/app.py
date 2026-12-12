@@ -22,11 +22,10 @@ sys.path.insert(0, str(HERE.parent))
 from aipc_core.adapters import connect
 from aipc_core.auth import LocalSigner
 from aipc_core.errors import Problem
+from aipc_core.registry import registered_manifests
 from aipc_core.validation import ROOT, VALIDATORS, load_manifest
 
 
-DEFAULT_MANIFESTS = tuple(ROOT / "pilots" / name / "connector" / "connector.json" for name in ("bilibili", "open-forum"))
-DEFAULT_CONFIG = DEFAULT_MANIFESTS[0]
 VALIDATOR = VALIDATORS["0.2"]
 
 
@@ -99,7 +98,7 @@ class Backend:
 @asynccontextmanager
 async def lifespan(app):
     specific = os.environ.get("AIPC_CONNECTOR_CONFIG")
-    manifests = (Path(specific),) if specific else DEFAULT_MANIFESTS
+    manifests = (Path(specific),) if specific else registered_manifests()
     app.state.backends = {}
     async with AsyncExitStack() as stack:
         for path in manifests:
