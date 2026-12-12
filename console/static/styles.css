@@ -178,6 +178,19 @@ select {
 dialog { width: min(430px, calc(100% - 32px)); border: 1px solid var(--line); border-radius: 12px; padding: 23px; color: #14243a; box-shadow: 0 18px 60px #101c2d3d; }
 dialog::backdrop { background: #0b182e82; }
 dialog h2 { font-size: 1.25rem; }
+#identity-card { width: min(520px, calc(100% - 28px)); overflow-wrap: anywhere; }
+.profile-head { display: flex; align-items: center; gap: 12px; }
+.profile-head button { margin-left: auto; flex-shrink: 0; }
+#identity-handle { font-size: .83rem; }
+#identity-summary { margin: 18px 0 10px; padding: 10px 12px; background: #f3f6fa; border-radius: 8px; font-weight: 650; }
+#identity-fields > div { display: grid; grid-template-columns: 6em 1fr; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: .9rem; }
+#identity-fields dt { color: var(--muted); }
+#identity-fields dd { margin: 0; white-space: pre-line; }
+#identity-fields > div:last-child { border-bottom: 0; padding-bottom: 0; }
+.identity-link { padding: 0; border: 0; background: transparent; color: var(--teal-dark); font-weight: 650; text-align: left; }
+.identity-link:hover { text-decoration: underline; }
+#level-control { font-size: .85rem; color: var(--muted); }
+#autonomy { width: auto; margin-left: 4px; }
 dialog p { color: var(--muted); margin-top: 7px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 20px; }
 .notification {

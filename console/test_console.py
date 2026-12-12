@@ -44,6 +44,34 @@ class ConsoleTestCase(TestCase):
 
 
 class AccountConsoleTest(ConsoleTestCase):
+    def test_identity_and_autonomy_are_account_scoped(self):
+        for platform in ("bilibili", "open-forum", "discourse"):
+            state = self.state(platform=platform)
+            other = state["accounts"][1]
+            params = {"platform": platform, "account": other["id"]}
+            identity = self.client.get("/api/identity", params=params).json()
+            self.assertEqual(identity["account_id"], other["id"])
+            self.assertEqual(identity["model_provider"], other["model_provider"])
+            self.assertEqual(identity["level"], "L2")
+            self.assertTrue(identity["target_admitted"])
+            self.assertFalse({"draft", "drafts", "token", "grant", "events", "deliveries"} & identity.keys())
+            grant = self.state(**params)["grant"]
+            self.assertEqual(identity["resources"], grant["resources"])
+            self.assertEqual(identity["data_uses"], grant["data_uses"])
+            command = {"platform": platform, "account_id": other["id"]}
+            self.action("set_autonomy", level="L0", previous_level="L2", grant_id=grant["id"], **command)
+            self.action("save_draft", 403, body=BODY, **command)
+            self.action("read", recipient="demo-model", **command)
+            self.assertEqual(self.state(platform=platform)["autonomy_level"], "L2")
+            self.action("revoke", **command)
+            revoked = self.client.get("/api/identity", params=params).json()
+            self.assertEqual(revoked["status"], "revoked")
+            self.assertFalse(revoked["target_admitted"])
+            self.action("authorize", **command)
+            self.action("set_autonomy", 403, level="L2", previous_level="L0", grant_id=grant["id"], **command)
+        self.start_console()
+        self.assertEqual(self.state(**params)["autonomy_level"], "L0")
+
     def test_approval_body_idempotency_and_retained_usage(self):
         self.assertTrue(self.state()["skill_verified"])
         operation_id = str(uuid4())

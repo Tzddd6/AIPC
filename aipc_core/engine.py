@@ -10,6 +10,7 @@ from .capabilities import comments, drafts
 from .constraints.approval import approval_matches, check_target_version, create_approval
 from .constraints.auth import LocalAuthority
 from .constraints.grant import (
+    AUTONOMY_LEVELS, autonomy_level, check_autonomy,
     check_active_grant, check_platform_admission, check_reply_target, check_target_scope, grant_status, new_grant, next_grant_status,
 )
 from .constraints.rate_limit import (
@@ -262,6 +263,7 @@ class Engine:
         return self.publication(state, now, args, account, write=True)
 
     def publication(self, state, now, args, account, *, write):
+        check_autonomy(account, "aipc_publish" if write else "aipc_preview_publish")
         body, operation_id, parent_id = self.publication_inputs(args)
         target = self.authorized_target(state, account, args.get("target_id"))
         grant = account["grant"]
@@ -338,6 +340,7 @@ class Engine:
         return {
             "platform": self.profile["platform"], "policy_version": state["policy_version"],
             "account": self.accounts[grant["account_id"]], "accounts": list(self.accounts.values()),
+            "autonomy_level": autonomy_level(account),
             "grant": grant, "token": account["token"], "draft": account["draft"], "approval": approval,
             "draft_parent_id": drafts.primary_draft_parent(account),
             "drafts": [
@@ -357,7 +360,20 @@ class Engine:
         action = args.get("action")
         account = self.account(state, args)
         grant = account["grant"]
-        if action in ("authorize", "pause", "resume", "revoke"):
+        check_autonomy(account, action)
+        if action == "set_autonomy":
+            check_active_grant(grant, state["policy_version"], now)
+            level = args.get("level")
+            if level not in AUTONOMY_LEVELS:
+                raise Problem("invalid_request")
+            previous = autonomy_level(account)
+            if args.get("grant_id") != grant["id"] or args.get("previous_level") != previous:
+                raise Problem("admission_denied", reason="grant_changed")
+            if previous != level:
+                account["autonomy_level"] = level
+                self.invalidate_approvals(state, account, grant["id"])
+                self.audit(state, action, now, f"{grant['account_id']} · {previous} → {level}")
+        elif action in ("authorize", "pause", "resume", "revoke"):
             self.update_grant(state, account, action, now)
         elif action in ("create_draft", "edit_draft", "cancel_draft") or (action == "approve" and "draft_id" in args):
             return self.manage_drafts(state, account, action, args, now)
@@ -419,13 +435,17 @@ class Engine:
             account["grant"] = self.new_grant(grant["account_id"], now, policy_version)
         else:
             grant["status"] = status
+        self.invalidate_approvals(state, account, grant["id"], revoke_tokens=action != "pause")
+        self.audit(state, action, now, {"authorize": "已签发模拟授权", "pause": "已暂停授权", "resume": "已恢复授权", "revoke": "已撤销授权"}[action])
+        self.expire(state, now)
+
+    @staticmethod
+    def invalidate_approvals(state, account, grant_id, *, revoke_tokens=True):
         account["approval"], account["token"] = None, None
         for draft in account.get("drafts", {}).values():
             draft["approval"] = None
-        if action != "pause":
-            state["tokens"] = {key: token for key, token in state["tokens"].items() if token["grant_id"] != grant["id"]}
-        self.audit(state, action, now, {"authorize": "已签发模拟授权", "pause": "已暂停授权", "resume": "已恢复授权", "revoke": "已撤销授权"}[action])
-        self.expire(state, now)
+        if revoke_tokens:
+            state["tokens"] = {key: token for key, token in state["tokens"].items() if token["grant_id"] != grant_id}
 
     def queued_approval(self, state, grant, draft, now):
         if draft["approval"] is None:

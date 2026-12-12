@@ -90,7 +90,7 @@ class Backend:
                 "delivery_id": command.get("delivery_id"), "recipient": command.get("recipient"),
             })
         result = await self.call("aipc_manage", {**command, **account})
-        if action in ("authorize", "pause", "resume", "revoke"):
+        if action in ("authorize", "pause", "resume", "revoke", "set_autonomy"):
             self.tokens.pop(snapshot["account"]["id"], None)
         return result
 
@@ -111,6 +111,28 @@ async def lifespan(app):
                 raise ValueError("Unexpected platform, status or duplicate manifest")
             app.state.backends[platform] = Backend(status, connection)
         yield
+
+
+def public_identity(snapshot):
+    """Expose the simulated author's declarations without private console state."""
+    account = snapshot["account"]
+    grant = snapshot["grant"]
+    status = grant["status"]
+    if status == "active" and grant["policy_version"] != snapshot["policy_version"]:
+        status = "policy_changed"
+    return {
+        "platform": snapshot["platform"]["name"],
+        "account_id": account["id"], "name": account["name"], "controller": account["controller"],
+        "model_provider": account.get("model_provider"),
+        "level": snapshot.get("autonomy_level"), "status": status,
+        "target_admitted": snapshot["target"] is not None,
+        "resources": grant["resources"],
+        "limits": [{"label": row["label"], "max_posts": row["max_posts"]} for row in snapshot["quotas"]],
+        "data_uses": [
+            {key: rule[key] for key in ("recipient", "purpose", "data_category", "retention_seconds")}
+            for rule in grant["data_uses"]
+        ],
+    }
 
 
 def json_response(data, status=200, headers=None, media_type="application/json"):
@@ -146,6 +168,8 @@ async def handle(request: Request):
             args = {key: request.query_params[key] for key in ("operation_id", "delivery_id") if key in request.query_params}
             return json_response(await backend.call("aipc_query_audit", args))
         snapshot = await backend.call("aipc_snapshot", account)
+        if request.url.path == "/api/identity":
+            return json_response(public_identity(snapshot))
         return json_response({
             **snapshot, "connector_connected": True, "skill_verified": True,
             "capabilities": backend.profile["capabilities"],
@@ -162,6 +186,7 @@ async def handle(request: Request):
 app = Starlette(
     routes=[
         Route("/api/state", handle),
+        Route("/api/identity", handle),
         Route("/api/preview", handle),
         Route("/api/audit", handle),
         Route("/api/action", handle, methods=["POST"]),
