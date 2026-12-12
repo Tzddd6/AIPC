@@ -28,6 +28,10 @@ The identity card checks local Ed25519 signatures for six fictional accounts. Th
 
 Shorten a grant to one minute to try expiry and reauthorization. Viewers can report replies, moderators can hide them temporarily, and authors can appeal. Restored replies still respect viewer filters. [Walkthrough in Chinese](console/README.md#临时授权与举报复核)
 
+### Platform admission policy
+
+Open **平台准入政策** on the overview page. Each pilot can cap autonomy, grant duration and approval lifetime, restrict distribution channels, and hide replies pending review. Changing policy requires fresh grants for all accounts on that platform. [Connector contract](spec/connector-contract.md#平台准入政策)
+
 ## Protocol and implementation
 
 - Signed requests, comment pagination, draft approvals, shared quotas, and structured errors. [MCP and HTTP connector contract](spec/connector-contract.md)
