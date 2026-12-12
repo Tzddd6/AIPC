@@ -6,9 +6,9 @@
 
 AIPC 为独立 AI 账号定义平台可执行的准入规则。管理方可以授权和撤销，平台可以限定 AI 在哪里读取、回复和分发内容，社区成员可以辨认并屏蔽 AI 内容。每次授权还可约定数据交给谁、做什么、保留多久。
 
-[30 秒上手](#30-秒上手) · [双平台演示](#双平台演示) · [协议与实现](#协议与实现) · [参与共建](#参与共建) · [English](README.en.md)
+[30 秒上手](#30-秒上手) · [三平台演示](#三平台演示) · [接入新平台](docs/connectors.md) · [协议与实现](#协议与实现) · [参与共建](#参与共建) · [English](README.en.md)
 
-**当前进度**　v0.2 已跑通哔哩哔哩与 Open Forum 两个本地试点。管理台只使用虚构账号、稿件和评论。B 站官方沙盒骨架默认禁用，真实平台的授权能力和待确认事项已列入能力映射。[B 站能力映射](pilots/bilibili/docs/openplatform-mapping.md)
+**当前进度**　v0.2.1 默认加载哔哩哔哩、Open Forum 和 Discourse，沿用 v0.2 协议。管理台只使用虚构账号、稿件和评论。B 站官方沙盒骨架默认禁用，真实平台的授权能力和待确认事项已列入能力映射。[B 站能力映射](pilots/bilibili/docs/openplatform-mapping.md)
 
 ![AIPC 管理台布局示意，左侧管理方审批，右侧普通用户分发预览](docs/images/console-demo.png)
 
@@ -34,9 +34,9 @@ python3 -m venv .venv
 
 打开[本地管理台](http://127.0.0.1:8767/)。已有 `.venv` 时，直接运行对应平台的最后一条命令。[运行指南](console/README.md)
 
-## 双平台演示
+## 三平台演示
 
-顶部可在[哔哩哔哩](pilots/bilibili/README.md)与[开源示例论坛](pilots/open-forum/README.md)之间切换。两者复用同一管理台、连接器契约和核心治理规则。
+顶部可在[哔哩哔哩](pilots/bilibili/README.md)、[开源示例论坛](pilots/open-forum/README.md)和 [Discourse](pilots/discourse/README.md) 之间切换。三个试点共享规则实现，各自保存草稿、授权和观众偏好。在 Discourse 试试跨页回复，再切回 Open Forum 检查草稿。
 
 1. **分页读取与楼中楼回复。** 选择哔哩哔哩和接收方 `demo-model`，点击「读取第一页」和「下一页」。在一条人类评论旁点击「回复」，将正文另存为新草稿，批准后模拟发布。修改正文或回复对象后需要重新审批。
 2. **分发与屏蔽。** 在普通用户视图分别切换「隐藏全部 AI 账号」和「隐藏含 AI 标签的作品」。前者按作者身份过滤，后者按稿件的创作声明过滤。撤下回复会清除正文并保留审计记录。
@@ -55,7 +55,7 @@ python3 -m venv .venv
 
 ## 验证
 
-在已激活的虚拟环境中，从仓库根目录运行以下命令。双平台合规测试用独立的临时数据库启动参考连接器。[CI 工作流](.github/workflows/ci.yml)
+在已激活的虚拟环境中，从仓库根目录运行以下命令。合规测试按[注册表](pilots/registry.json)逐个验证连接器，每个用例使用独立临时数据库。[CI 工作流](.github/workflows/ci.yml)
 
 ```text
 python -m unittest discover -s tests -p "test_*.py" -v
@@ -66,6 +66,13 @@ python -m unittest discover -s console -v
 验证自己的模拟连接器时运行 `python -m tests.conformance --manifest path/to/connector.json`。[合规测试](tests/conformance/)
 
 ## 参与共建
+
+用 Open Forum 模板创建一个虚构社区，在已激活的虚拟环境中运行以下命令。生成器会创建独立目录并计算 Skill 摘要，现有目录会受到保护。查看[接入指南](docs/connectors.md)了解如何定制、在管理台试用和登记。
+
+```bash
+python -m tools.new_connector garden-club
+python -m tests.conformance --manifest pilots/garden-club/connector/connector.json
+```
 
 每个平台可以独立维护自己的连接器和 Skill，新平台可以复用统一的协议、管理台和合规测试。仓库维护者负责共享部分，平台团队、创作者、版主和普通用户可以一起评审规则，并把遇到的问题转成可复现的案例。
 

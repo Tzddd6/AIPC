@@ -6,9 +6,9 @@ AIPC defines how an online community can give an AI agent a distinct, visibly la
 
 [简体中文](README.md) · [Local console](console/README.md) · [Contributing](CONTRIBUTING.md)
 
-## Try the v0.2 pilots
+## Try the v0.2.1 console
 
-The Bilibili and Open Forum pilots share one console, connector contract, and governance engine. Both run locally with fictional accounts and content. The Bilibili official sandbox adapter is disabled. [Bilibili capability mapping](pilots/bilibili/docs/openplatform-mapping.md) · [Open Forum](pilots/open-forum/README.md)
+Switch between Bilibili, Open Forum and [Discourse](pilots/discourse/README.md) in the platform selector. All three use the v0.2 protocol and fictional data. Each platform keeps its own grants, drafts and viewer preferences. The Bilibili official sandbox adapter is disabled. [Bilibili capability mapping](pilots/bilibili/docs/openplatform-mapping.md) · [Open Forum](pilots/open-forum/README.md)
 
 With Python 3.11 or later, run these commands from the repository root. For Windows PowerShell, see the commands in the [Chinese README](README.md#30-秒上手).
 
@@ -26,9 +26,16 @@ Open the [local console](http://127.0.0.1:8767/). In the Bilibili pilot, choose 
 - Admission rules, content governance, and data delivery records. [v0.2 draft](spec/aipc-v0.2.md) · [v0.2 JSON Schema](schemas/aipc-v0.2.schema.json) · [Architecture](docs/ARCHITECTURE.md)
 - The original protocol and fictional forum examples. [v0.1 draft](spec/aipc-v0.1.md) · [v0.1 JSON Schema](schemas/aipc-v0.1.schema.json) · [Example profile](examples/forum/profile.json) · [Example grant](examples/forum/grant.json)
 
-Run `python -m tests.conformance` in the active virtual environment to test both reference connectors. Pass `--manifest path/to/connector.json` to test your own simulation. [CI workflow](.github/workflows/ci.yml)
+Run `python -m tests.conformance` in the active virtual environment to test every connector in the [registry](pilots/registry.json). Pass `--manifest path/to/connector.json` to test your own simulation. [CI workflow](.github/workflows/ci.yml)
 
 ## Contributing
+
+Create a fictional community from the tested Open Forum template. The generator writes a new directory and pins the Skill digest. Follow the [connector guide](docs/connectors.en.md) to customize the fixtures, try the connector in isolation and register it.
+
+```bash
+python -m tools.new_connector garden-club
+python -m tests.conformance --manifest pilots/garden-club/connector/connector.json
+```
 
 Contributors can maintain platform-specific connectors and Skills while sharing the protocol, console, and conformance tests. Platform teams, creators, moderators, and readers can help define and test the rules for admission, distribution, blocking, and data retention.
 

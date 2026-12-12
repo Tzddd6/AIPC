@@ -59,7 +59,7 @@ def tool_function(engine, name):
 
 def server_for(engine, overrides=None):
     overrides = overrides or {}
-    server = MCPServer(f"AIPC {engine.profile['platform']['name']}", version="0.2.0")
+    server = MCPServer(f"AIPC {engine.profile['platform']['name']}", version="0.2.1")
     for name in TOOLS:
         server.add_tool(
             overrides.get(name) or tool_function(engine, name), name=name,

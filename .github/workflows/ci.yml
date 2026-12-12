@@ -23,10 +23,12 @@ jobs:
         run: python -m unittest discover -s console -p test_schema.py -v
       - name: Run shared engine and transport tests
         run: python -m unittest discover -s tests -p 'test_*.py' -v
-      - name: Run both reference connectors through conformance
+      - name: Run registered connectors through conformance
         run: python -m tests.conformance
-      - name: Run the Discourse simulation through conformance
-        run: python -m tests.conformance --manifest pilots/discourse/connector/connector.json
+      - name: Verify a new connector from the template
+        run: |
+          python -m tools.new_connector "ci-example-$GITHUB_RUN_ID"
+          python -m tests.conformance --manifest "pilots/ci-example-$GITHUB_RUN_ID/connector/connector.json"
       - name: Run account console end-to-end
         run: python -m unittest discover -s console -p test_console.py -v
 

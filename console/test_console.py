@@ -110,10 +110,26 @@ class AccountConsoleTest(ConsoleTestCase):
         self.action("publish", body=BODY, parent_id=next_parent, operation_id="new-parent")
         self.assertIsNone(self.state()["draft_parent_id"])
 
-    def test_three_views_two_platforms_and_data_receipts(self):
+    def test_default_platforms_keep_separate_drafts_and_filters(self):
+        initial = self.state()
+        platforms = [item["id"] for item in initial["platforms"]]
+        self.assertEqual(initial["platform"]["id"], "bilibili")
+        self.assertEqual(platforms[:3], ["bilibili", "open-forum", "discourse"])
+        for platform in platforms:
+            self.action("save_draft", platform=platform, body=f"Draft for {platform}")
+        self.action("set_viewer", platform="discourse", viewer="hide_all_ai")
+        self.start_console()
+        for platform in platforms:
+            with self.subTest(platform=platform):
+                state = self.state(platform=platform)
+                self.assertEqual(state["platform"]["id"], platform)
+                self.assertTrue(state["skill_verified"])
+                self.assertEqual(state["draft"], f"Draft for {platform}")
+                self.assertEqual(state["viewer"]["preference"], "hide_all_ai" if platform == "discourse" else "show")
+
+    def test_three_views_and_data_receipts(self):
         open_forum = {"platform": "open-forum"}
         initial = self.state(**open_forum)
-        self.assertEqual({item["id"] for item in initial["platforms"]}, {"bilibili", "open-forum"})
         self.assertEqual(len(initial["accounts"]), 2)
         self.assertTrue(self.preview("search", **open_forum)["visible"])
         self.assertFalse(self.preview("search")["visible"])

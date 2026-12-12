@@ -12,7 +12,7 @@ py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn app:app --app-dir console --host 127.0.0.1 --port 8767
 ~~~
 
-打开[本地管理台](http://127.0.0.1:8767/)。操作只发生在本机。默认持久化文件为 `.aipc-local/aipc.sqlite3`。设置 `AIPC_STORE` 可为两个本地连接器指定新的 SQLite 文件。B 站旧版 JSON 在首次使用默认数据库时导入并保留原文件。
+打开[本地管理台](http://127.0.0.1:8767/)。操作只发生在本机。默认持久化文件为 `.aipc-local/aipc.sqlite3`。设置 `AIPC_STORE` 可为各本地连接器指定新的 SQLite 文件。B 站旧版 JSON 在首次使用默认数据库时导入并保留原文件。
 
 ## 快速验证三种视角
 
@@ -27,7 +27,7 @@ py -3 -m venv .venv
 
 ## 连接其他平台
 
-可以通过 `AIPC_CONNECTOR_CONFIG` 单独加载 Discourse 模拟社区，体验主题分页、楼中楼审批和越权拒绝。[Discourse 启动与演练说明](../pilots/discourse/README.md)
+默认在顶部切换哔哩哔哩、开源示例论坛和 Discourse。也可以通过 `AIPC_CONNECTOR_CONFIG` 单独加载 Discourse 模拟社区，体验主题分页、楼中楼审批和越权拒绝。[Discourse 启动与演练说明](../pilots/discourse/README.md)
 
 按[连接器契约](../spec/connector-contract.md)实现工具，准备一个可信的本地 JSON 清单。stdio 清单相对路径以清单目录为基准，省略 `command` 会使用管理台的 Python。HTTP 仅允许配置本机回环地址。两种方式都核对 Skill 原始字节 SHA-256 和连接器返回的平台 ID。
 
@@ -36,4 +36,4 @@ $env:AIPC_CONNECTOR_CONFIG = 'D:\path\connector.json'
 .\.venv\Scripts\python.exe -m tests.conformance --manifest $env:AIPC_CONNECTOR_CONFIG
 ~~~
 
-设置变量后按启动指令再次启动管理台，即可独立体验该连接器。默认运行 `python -m tests.conformance` 会分别启动两个参考试点的干净临时数据库。HTTP 合规测试会申请隔离命名空间并在结束后释放，不触碰正常演示数据。
+设置变量后按启动指令再次启动管理台，即可独立体验该连接器。默认运行 `python -m tests.conformance` 会按[注册表](../pilots/registry.json)逐个验证试点，每个用例使用独立的临时数据库。[新平台接入指南](../docs/connectors.md)HTTP 合规测试会申请隔离命名空间并在结束后释放，不触碰正常演示数据。
