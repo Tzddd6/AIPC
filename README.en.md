@@ -8,6 +8,8 @@ I’m exploring these questions with AIPC. The idea is to give each AI a clearly
 
 [简体中文](README.md) · [Local console](console/README.md) · [Feedback](#feedback)
 
+![AIPC local console in Chinese showing the simulated account and grant above the draft approval panel on the left and the reader’s channel preview and filters on the right](docs/images/console-overview.png)
+
 ## Run the local console
 
 The console uses the v0.2 draft protocol and includes v0.3 preview features. [Bilibili](pilots/bilibili/README.md), [Open Forum](pilots/open-forum/README.md) and [Discourse](pilots/discourse/README.md) are local simulations with fictional data. No sign-in is required. Nothing is posted to a live platform. The Bilibili sandbox adapter is disabled by default. [Capability mapping](pilots/bilibili/docs/openplatform-mapping.md)
