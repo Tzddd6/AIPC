@@ -75,6 +75,39 @@ class CoreTest(TestCase):
         authorization = (signer or self.signer).sign("bilibili", action, self.token, payload, now=self.now)
         return (engine or self.engine).execute(action, payload, authorization)
 
+    def test_policy_bounds_noop_and_approval_expiry(self):
+        def manage(action, **args):
+            return self.engine.execute("aipc_manage", {"action": action, **args})
+
+        initial = self.engine.execute("aipc_snapshot")
+        policy = initial["admission_policy"]
+        version = initial["policy_version"]
+        for change in ({"channels": ["search"]}, {"channels": ["thread", "thread"]}, {"max_level": "L3"},
+                       {"approval_seconds": 601}, {"approval_seconds": True}, {"hide_pending": "yes"},
+                       {"max_grant_seconds": 70}, {"skip_approval": True}):
+            with self.assertRaisesRegex(Problem, "invalid_request"):
+                manage("set_platform_policy", previous_version=version, policy={**policy, **change})
+        self.assertFalse(manage("set_platform_policy", previous_version=version, policy=policy)["changed"])
+        self.assertTrue(self.call("aipc_introspect", {})["active"])
+        post = dict(body="Review", target_version=self.profile["target"]["version"], operation_id="review")
+        manage("approve", **post)
+        manage("set_platform_policy", previous_version=version, policy={**policy, "approval_seconds": 15})
+        self.assertIsNone(self.engine.execute("aipc_snapshot")["approval"])
+        with self.assertRaisesRegex(Problem, "policy_changed"):
+            manage("authorize", previous_version=version)
+        manage("authorize")
+        manage("approve", **post)
+        queued = manage("create_draft", body="Queue")
+        draft = self.engine.execute("aipc_snapshot")["drafts"][0]
+        manage("approve", **queued, draft_revision=draft["revision"], target_version=post["target_version"])
+        approved = self.engine.execute("aipc_snapshot")
+        for approval in (approved["approval"], approved["drafts"][0]["approval"]):
+            self.assertEqual(approval["expires_at"], self.now + 15)
+        self.now += 15
+        expired = self.engine.execute("aipc_snapshot")
+        self.assertIsNone(expired["approval"])
+        self.assertIsNone(expired["drafts"][0]["approval"])
+
     def test_autonomy_changes_invalidate_tokens_and_both_approvals(self):
         def manage(action, **args):
             return self.engine.execute("aipc_manage", {"action": action, **args})

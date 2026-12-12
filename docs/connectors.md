@@ -11,7 +11,7 @@ python -m tools.new_connector garden-club
 python -m tests.conformance --manifest pilots/garden-club/connector/connector.json
 ```
 
-预期得到 4 项通过。生成器以 [Open Forum](../pilots/open-forum/) 为模板，在 `pilots/garden-club/` 生成独立文件并计算 Skill 摘要。ID 长度为 1 至 48 个字符，以小写英文字母开头，后续可用小写字母、数字和单个连字符，末尾须为字母或数字。已有目录会拒绝覆盖。
+预期得到 5 项通过（包括跨连接器的平台政策测试）。生成器以 [Open Forum](../pilots/open-forum/) 为模板，在 `pilots/garden-club/` 生成独立文件并计算 Skill 摘要。ID 长度为 1 至 48 个字符，以小写英文字母开头，后续可用小写字母、数字和单个连字符，末尾须为字母或数字。已有目录会拒绝覆盖。
 
 ## 2. 改成自己的社区
 

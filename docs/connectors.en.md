@@ -11,7 +11,7 @@ python -m tools.new_connector garden-club
 python -m tests.conformance --manifest pilots/garden-club/connector/connector.json
 ```
 
-Expect four passing tests. The generator uses [Open Forum](../pilots/open-forum/) as a tested template, writes independent files under `pilots/garden-club/` and pins the Skill digest. Choose a unique ID of 1–48 lowercase ASCII letters, digits and single hyphens. Start with a letter and end with a letter or digit. The generator refuses to overwrite an existing directory.
+Expect five passing tests including a cross-connection policy check. The generator uses [Open Forum](../pilots/open-forum/) as a tested template, writes independent files under `pilots/garden-club/` and pins the Skill digest. Choose a unique ID of 1–48 lowercase ASCII letters, digits and single hyphens. Start with a letter and end with a letter or digit. The generator refuses to overwrite an existing directory.
 
 ## 2. Adapt the fixtures
 

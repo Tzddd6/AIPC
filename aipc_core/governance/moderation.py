@@ -16,8 +16,11 @@ REVIEW_ACTIONS = {
 
 def visible_posts(state):
     reports = state.get("reports", {})
+    hidden = {"hidden", "appealed"}
+    if state.get("admission_policy", {}).get("hide_pending"):
+        hidden.add("pending")
     return [post for post in state["posts"]
-            if reports.get(post["id"], {}).get("status") not in ("hidden", "appealed")]
+            if reports.get(post["id"], {}).get("status") not in hidden]
 
 
 def review_post(state, action, args, account_id, now):

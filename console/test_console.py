@@ -44,6 +44,30 @@ class ConsoleTestCase(TestCase):
 
 
 class AccountConsoleTest(ConsoleTestCase):
+    def test_platform_policy_persists_and_does_not_promote_on_relaxation(self):
+        initial = self.state()
+        forum = self.state(platform="open-forum")
+        policy = {**initial["admission_policy"], "max_level": "L0", "hide_pending": True, "max_grant_seconds": 900}
+        post_id = initial["posts"][0]["id"]
+        self.action("read", recipient="demo-model")
+        self.action("set_platform_policy", policy=policy, previous_version=initial["policy_version"])
+        self.start_console()
+        current = self.state()
+        self.assertEqual(current["admission_policy"], policy)
+        self.assertEqual(current["deliveries"][0]["deletion_reason"], "grant_revoked")
+        self.assertEqual(current["grant_durations"], [60, 900])
+        self.assertEqual(self.state(platform="open-forum")["grant"], forum["grant"])
+        self.assertEqual(self.state(platform="discourse")["autonomy_level"], "L2")
+        self.action("authorize", duration_seconds=900)
+        self.action("save_draft", 403, body=BODY)
+        self.action("report", post_id=post_id, reason="spam")
+        self.assertNotIn(post_id, {p["id"] for p in self.preview()["posts"]})
+        self.action("dismiss_report", post_id=post_id)
+        self.assertIn(post_id, {p["id"] for p in self.preview()["posts"]})
+        self.action("set_platform_policy", policy=initial["admission_policy"], previous_version=current["policy_version"])
+        self.action("authorize")
+        self.assertEqual(self.state()["autonomy_level"], "L0")
+
     def test_report_appeal_and_restore_respect_viewer_choice(self):
         state = self.state()
         post = state["posts"][0]
