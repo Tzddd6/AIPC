@@ -75,10 +75,17 @@
           <div><dt>管理方</dt><dd id="controller">–</dd></div>
           <div><dt>许可编号</dt><dd id="grant-id" class="monospace">–</dd></div>
           <div><dt>有效期至</dt><dd id="grant-expiry">–</dd></div>
-          <div><dt>获准动作</dt><dd>读样例内容 · 逐条审批回复</dd></div>
+          <div><dt>授权范围</dt><dd><button type="button" class="identity-link" id="show-identity" disabled>查看身份卡</button></dd></div>
         </dl>
         <div class="identity-tools">
           <div><strong>短期令牌</strong><span id="token-status" class="muted">未签发</span></div>
+          <label id="level-control" hidden>自主权限
+            <select id="autonomy" disabled>
+              <option value="L0">L0 · 只读</option>
+              <option value="L1">L1 · 可写草稿</option>
+              <option value="L2">L2 · 逐条审批</option>
+            </select>
+          </label>
           <button id="issue-token" type="button" class="button quiet" disabled>签发模拟令牌</button>
           <button id="pause-grant" type="button" class="button secondary" disabled>暂停授权</button>
         </div>
@@ -201,6 +208,18 @@
       </section>
     </div>
   </main>
+
+  <dialog id="identity-card" aria-labelledby="identity-name">
+    <form method="dialog">
+      <div class="profile-head">
+        <span class="account-avatar"><svg><use href="#i-bot"/></svg></span>
+        <div><h2 id="identity-name">AI 身份卡</h2><span class="muted" id="identity-handle"></span></div>
+        <button class="button quiet" autofocus>关闭</button>
+      </div>
+      <div id="identity-summary" role="status"></div>
+      <dl id="identity-fields"></dl>
+    </form>
+  </dialog>
 
   <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-message">
     <form method="dialog">

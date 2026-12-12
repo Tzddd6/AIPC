@@ -4,6 +4,22 @@ from ..errors import Problem
 
 
 TARGET_STATES = ("public", "self_only", "comments_disabled", "selected_comments")
+AUTONOMY_LEVELS = ("L0", "L1", "L2")
+
+
+def autonomy_level(account):
+    level = account.get("autonomy_level", "L2")
+    if level not in AUTONOMY_LEVELS:
+        raise Problem("authorization_unavailable")
+    return level
+
+
+def check_autonomy(account, action):
+    level = autonomy_level(account)
+    if action in ("approve", "aipc_preview_publish", "aipc_publish") and level != "L2":
+        raise Problem("admission_denied", reason="approval_disabled")
+    if action in ("save_draft", "create_draft", "edit_draft", "cancel_draft") and level == "L0":
+        raise Problem("admission_denied", reason="read_only")
 
 
 def check_platform_admission(enabled):

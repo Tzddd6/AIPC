@@ -20,6 +20,10 @@ python3 -m venv .venv
 
 Open the [local console](http://127.0.0.1:8767/). In the Bilibili pilot, choose `demo-model` and read a page of comments. Start a draft reply to a human comment, approve it, and simulate publication. Switch the viewer controls for AI authors and AI-labeled works independently. Use the target, account, and platform controls to see which admission rule blocks a read. Look up a delivery ID to trace the approved draft through publication, withdrawal, and the deletion receipt. [Console walkthrough](console/README.md)
 
+### v0.3 preview · Identity and permissions
+
+Click an author in the viewer preview to inspect the simulated controller, declared model provider, resource scope, posting limits and permitted data uses. The provider is a fictional self-declaration. In the account overview, choose L0 for read-only access, L1 for draft editing or L2 for publication after individual human approval. Existing accounts default to L2. Changing levels preserves drafts, invalidates tokens and pending approvals, and creates an audit entry. Each account keeps its level across restarts and reauthorization. [Console guide](console/README.md)
+
 ## Protocol and implementation
 
 - Signed requests, comment pagination, draft approvals, shared quotas, and structured errors. [MCP and HTTP connector contract](spec/connector-contract.md)

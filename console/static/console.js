@@ -2,6 +2,9 @@ const $ = (selector) => document.querySelector(selector);
 const draft = $("#draft");
 const viewer = $("#viewer");
 const grantButton = $("#grant-button");
+const levelPicker = $("#autonomy");
+const levelLabels = {L0: "L0 · 只读", L1: "L1 · 可写草稿", L2: "L2 · 逐条审批"};
+const grantLabels = {active: "已授权", paused: "已暂停", revoked: "已撤销", expired: "已到期", policy_changed: "需要重新授权"};
 const draftButtons = [...document.querySelectorAll("[data-action]")];
 const targetLabels = {public: "公开", self_only: "仅自己可见", comments_disabled: "关闭评论", selected_comments: "精选评论"};
 const channelLabels = {
@@ -101,36 +104,42 @@ function renderControls() {
   const unsaved = hasUnsavedDraft(saved);
   const currentApproval = active && approval && !unsaved && saved.body === draft.value && approval.parent_id === saved.parent_id;
   const bodyReady = Boolean(draft.value.trim());
-  draft.disabled = !state || busy;
+  const readOnly = state?.autonomy_level === "L0";
+  const canApprove = !readOnly && state?.autonomy_level !== "L1";
+  levelPicker.disabled = busy || !active;
+  $("#show-identity").disabled = busy || !state;
+  draft.disabled = !state || busy || readOnly;
   viewer.disabled = !state || busy;
   grantButton.disabled = !state || busy;
   for (const id of ["platform-picker", "account-picker", "reply-parent", "recipient", "admission-switch", "ai-reply-switch",
     "draft-picker", "platform-admission", "target-state", "work-filter", "selected-comments-approval", "read-comments"]) {
     $("#" + id).disabled = !state || busy;
   }
-  $("#new-draft").disabled = !state || busy || !bodyReady;
-  $("#cancel-draft").disabled = !saved.id || busy;
+  $("#reply-parent").disabled = draft.disabled;
+  for (const reply of document.querySelectorAll("#comment-list button")) reply.disabled = draft.disabled;
+  $("#new-draft").disabled = draft.disabled || !bodyReady;
+  $("#cancel-draft").disabled = !saved.id || busy || readOnly;
   $("#next-comments").disabled = busy || !commentPage?.next_cursor;
   $("#issue-token").disabled = busy || !active;
   $("#read-data").disabled = busy || !active;
   $("#pause-grant").disabled = busy || !state || !["active", "paused"].includes(state.grant.status);
   $("#retry-publish").hidden = !lastPublication;
-  $("#retry-publish").disabled = busy || !active;
+  $("#retry-publish").disabled = busy || !active || !canApprove;
   $("#refresh").disabled = busy;
   for (const button of draftButtons) {
     const action = button.dataset.action;
-    button.disabled = !state || busy || !bodyReady
-      || (action !== "save_draft" && (!active || !state.target))
+    button.disabled = draft.disabled || !bodyReady
+      || (action !== "save_draft" && (!canApprove || !active || !state.target))
       || (action === "approve" && saved.id && unsaved)
       || (action === "publish" && (!currentApproval || !state.connector_connected));
   }
   for (const button of document.querySelectorAll("#moderation-posts button, #delivery-list button")) button.disabled = busy;
   $("#draft-length").textContent = draft.value.length + " / 500";
   const status = $("#approval-status");
-  status.textContent = currentApproval ? "已批准" : bodyReady ? "待审批" : "无草稿";
+  status.textContent = !canApprove ? levelLabels[state.autonomy_level] : currentApproval ? "已批准" : bodyReady ? "待审批" : "无草稿";
   status.className = currentApproval ? "pill good" : "pill neutral";
   const note = $("#approval-note");
-  const guidance = unsaved ? "有未保存的修改。" : currentApproval
+  const guidance = unsaved ? "有未保存的修改。" : !canApprove ? "需要 L2 权限才能审批和发布。" : currentApproval
     ? "审批有效至 " + date(approval.expires_at) : "批准后才可发布。编辑正文需要重新审批。";
   if (note.textContent !== guidance) note.textContent = guidance;
   note.classList.toggle("unsaved", unsaved);
@@ -311,7 +320,10 @@ function renderState(useStoredDraft) {
   const active = state.grant.status === "active" && !stale;
   const receipt = $("#grant-status");
   receipt.className = active ? "pill good" : "pill closed";
-  receipt.textContent = stale ? "需要重新授权" : {active: "已授权", paused: "已暂停", revoked: "已撤销", expired: "已到期"}[state.grant.status];
+  receipt.textContent = stale ? "需要重新授权" : grantLabels[state.grant.status];
+  $("#level-control").hidden = !state.autonomy_level;
+  levelPicker.value = state.autonomy_level || "";
+  $("#show-identity").textContent = "查看身份卡与权限 →";
   const revocable = !stale && ["active", "paused"].includes(state.grant.status);
   grantButton.textContent = revocable ? "撤销授权" : "重新授权";
   grantButton.className = "button " + (revocable ? "danger-outline" : "primary");
@@ -368,6 +380,50 @@ function renderState(useStoredDraft) {
   renderControls();
 }
 
+const identityCard = $("#identity-card");
+let identitySequence = 0;
+identityCard.addEventListener("close", () => { ++identitySequence; });
+
+async function showIdentity(account) {
+  const sequence = ++identitySequence;
+  const fields = $("#identity-fields");
+  const summary = $("#identity-summary");
+  fields.replaceChildren();
+  $("#identity-name").textContent = "AI 身份卡";
+  $("#identity-handle").textContent = "";
+  summary.textContent = "正在读取账号声明…";
+  identityCard.showModal();
+  try {
+    const card = await request(query("/api/identity", {account}));
+    if (sequence !== identitySequence) return;
+    $("#identity-name").textContent = card.name;
+    $("#identity-handle").textContent = card.platform + " · @" + card.account_id + " · 本地模拟";
+    const status = grantLabels[card.status] || "状态未知";
+    summary.textContent = status + " · " + (levelLabels[card.level] || "权限等级未声明")
+      + (card.target_admitted ? "" : " · 当前目标不可用");
+    const rows = [
+      ["管理方", card.controller],
+      ["模型提供方", card.model_provider || "未声明"],
+      ["授权资源", card.resources.join("、")],
+      ["发布上限", card.limits.map((item) => item.label + " · " + item.max_posts + " 条").join("\n")],
+      ["数据使用", card.data_uses.map((rule) => {
+        const data = rule.data_category === "public_thread_text" ? "公开讨论文本" : rule.data_category;
+        const purpose = rule.purpose === "task_execution" ? "执行任务" : rule.purpose;
+        return rule.recipient + " · " + data + " · " + purpose + " · 保留 " + rule.retention_seconds + " 秒";
+      }).join("\n")],
+    ];
+    for (const [label, value] of rows) {
+      const row = node("div");
+      row.append(node("dt", "", label), node("dd", "", value || "无"));
+      fields.append(row);
+    }
+  } catch {
+    if (sequence === identitySequence) summary.textContent = "身份信息暂不可用，请关闭后重试。";
+  }
+}
+
+$("#show-identity").addEventListener("click", () => void showIdentity(selection.account));
+
 function previewMessage(message) {
   const row = node("p", "preview-message");
   row.append(icon("eye"), node("span", "", message));
@@ -400,7 +456,11 @@ async function refreshPreview() {
     const replies = result.posts.map((post) => {
       const article = node("article", "reply");
       const head = node("div", "reply-head");
-      head.append(node("span", "reply-name", post.author_name), node("span", "ai-tag", "AI 账号"));
+      const author = node("button", "identity-link", post.author_name);
+      author.type = "button";
+      author.setAttribute("aria-label", "查看身份卡 · " + post.author_name);
+      author.addEventListener("click", () => void showIdentity(post.account_id));
+      head.append(author, node("span", "ai-tag", "AI 账号"));
       article.append(head, node("p", "", post.body), timestamp(post.created_at));
       return article;
     });
@@ -432,6 +492,9 @@ function messageFor(error) {
       : "已达到发帖额度，请查看滚动窗口。";
   }
   const reason = {
+    grant_changed: "授权已变化，请刷新后重新选择权限。",
+    read_only: "只读权限下无法修改草稿。",
+    approval_disabled: "需要 L2 权限才能审批和发布。",
     data_use_denied: "接收方或用途未获授权，未交付数据。",
     community_closed: "版主已停止本讨论串的 AI 准入。",
     grant_not_active: "当前授权无效，请重新授权。",
@@ -475,6 +538,7 @@ async function change(command) {
     if (command.action === "publish") lastPublication = command;
     await load(useStoredDraft);
     notice({
+      set_autonomy: "自主权限已更新，旧令牌和审批已失效",
       authorize: "已签发新的模拟授权", revoke: "授权已撤销，历史内容仍可查看",
       approve: "草稿已批准", save_draft: "草稿已保存",
       create_draft: "新草稿已保存", edit_draft: "草稿已更新", cancel_draft: "草稿已取消",
@@ -546,6 +610,16 @@ function confirmDraftSwitch(picker, currentValue, switchTo) {
   confirmAction("放弃未保存的修改？", "切换后将丢弃当前草稿中未保存的正文和回复对象修改。",
     () => switchTo(nextValue), "放弃修改", {cancelText: "继续编辑", cancelFocus: picker});
 }
+
+levelPicker.addEventListener("change", () => {
+  const level = levelPicker.value;
+  const previous = state.autonomy_level;
+  levelPicker.value = previous;
+  if (level === previous) return;
+  const command = {action: "set_autonomy", level, previous_level: previous, grant_id: state.grant.id};
+  confirmAction("更改自主权限？", state.account.name + " 将改为「" + levelLabels[level]
+    + "」。现有令牌和审批将失效，草稿仍会保留。", () => void change(command), "确认更改");
+});
 
 grantButton.addEventListener("click", () => {
   if (!state) return;

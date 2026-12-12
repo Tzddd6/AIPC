@@ -64,6 +64,48 @@ class CoreTest(TestCase):
         authorization = (signer or self.signer).sign("bilibili", action, self.token, payload, now=self.now)
         return (engine or self.engine).execute(action, payload, authorization)
 
+    def test_autonomy_changes_invalidate_tokens_and_both_approvals(self):
+        def manage(action, **args):
+            return self.engine.execute("aipc_manage", {"action": action, **args})
+
+        def change(previous, level):
+            manage("set_autonomy", previous_level=previous, level=level, grant_id=self.grant["id"])
+
+        self.assertEqual(self.engine.execute("aipc_snapshot")["autonomy_level"], "L2")
+        version = self.profile["target"]["version"]
+        post = dict(body="Review me", target_id=self.profile["target"]["id"],
+                    target_version=version, operation_id="primary")
+        manage("approve", **post)
+        draft_id = manage("create_draft", body="Queued")["draft_id"]
+        draft = self.engine.execute("aipc_snapshot")["drafts"][0]
+        manage("approve", draft_id=draft_id, draft_revision=draft["revision"], target_version=version)
+        change("L2", "L1")
+        with self.assertRaisesRegex(Problem, "invalid_token"):
+            self.call("aipc_publish", post)
+        self.token = self.engine.execute("aipc_issue_token", {
+            "grant_id": self.grant["id"], "public_key": self.signer.public_key,
+        })["token"]
+        for action in ("aipc_preview_publish", "aipc_publish"):
+            with self.assertRaisesRegex(Problem, "admission_denied"):
+                self.call(action, {**post, "level": "L2"})
+        with self.assertRaisesRegex(Problem, "admission_denied"):
+            manage("approve", draft_id=draft_id, draft_revision=draft["revision"], target_version=version)
+        manage("save_draft", body="Still editable")
+        change("L1", "L0")
+        for action in ("save_draft", "create_draft", "edit_draft", "cancel_draft", "approve"):
+            with self.assertRaisesRegex(Problem, "admission_denied"):
+                manage(action, draft_id=draft_id, body="Forbidden")
+        with self.assertRaisesRegex(Problem, "invalid_request"):
+            change("L0", "L3")
+        with self.assertRaisesRegex(Problem, "admission_denied"):
+            change("L2", "L1")
+        change("L0", "L2")
+        restored = self.engine.execute("aipc_snapshot")
+        self.assertIsNone(restored["approval"])
+        self.assertIsNone(restored["drafts"][0]["approval"])
+        self.assertEqual(restored["draft"], "Still editable")
+        self.assertEqual(restored["events"][0]["action"], "set_autonomy")
+
     def test_proof_binding_replay_expiry_and_policy(self):
         action = "aipc_introspect"
         authorization = self.signer.sign("bilibili", action, self.token, {}, now=self.now)

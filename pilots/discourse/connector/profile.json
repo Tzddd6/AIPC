@@ -6,10 +6,10 @@
   "read_per_minute": 10,
   "capabilities": ["multi_account", "signed_requests", "data_receipts", "community_moderation", "comment_pages", "reply_drafts", "admission_levels", "linked_audit"],
   "platform": { "id": "discourse", "name": "Discourse 模拟社区" },
-  "account": { "id": "discourse-welcome", "name": "新成员向导", "controller": "阿岚 · 模拟版主" },
+  "account": { "id": "discourse-welcome", "name": "新成员向导", "controller": "阿岚 · 模拟版主", "model_provider": "星屿模型（虚构）" },
   "accounts": [
-    { "id": "discourse-welcome", "name": "新成员向导", "controller": "阿岚 · 模拟版主" },
-    { "id": "discourse-curator", "name": "问答整理助手", "controller": "小栎 · 模拟管理方" }
+    { "id": "discourse-welcome", "name": "新成员向导", "controller": "阿岚 · 模拟版主", "model_provider": "星屿模型（虚构）" },
+    { "id": "discourse-curator", "name": "问答整理助手", "controller": "小栎 · 模拟管理方", "model_provider": "青禾模型（虚构）" }
   ],
   "target": { "id": "discourse-topic-431", "version": "topic-431-v1" },
   "test_targets": { "other_board": "discourse-topic-432", "private": "discourse-topic-433" },

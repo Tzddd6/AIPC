@@ -184,7 +184,8 @@
           "properties": {
             "id": { "$ref": "#/$defs/identifier" },
             "name": { "$ref": "#/$defs/label" },
-            "controller": { "$ref": "#/$defs/label" }
+            "controller": { "$ref": "#/$defs/label" },
+            "model_provider": { "$ref": "#/$defs/label" }
           }
         },
         "target": {
