@@ -113,6 +113,7 @@ function renderControls() {
   const readOnly = state?.autonomy_level === "L0";
   const canApprove = !readOnly && state?.autonomy_level !== "L1";
   levelPicker.disabled = busy || !active;
+  $("#edit-policy").disabled = busy || !state;
   $("#show-identity").disabled = busy || !state;
   draft.disabled = !state || busy || readOnly;
   viewer.disabled = !state || busy;
@@ -278,8 +279,9 @@ function renderDraftSelection(useStoredDraft) {
   const parent = $("#reply-parent");
   const selected = useStoredDraft ? saved.parent_id || "" : parent.value;
   const options = new Map([["", "回复原始讨论"]]);
+  const hidden = state.admission_policy?.hide_pending ? ["hidden", "appealed", "pending"] : ["hidden", "appealed"];
   for (const post of state.posts.filter((item) => item.removed_at === null
-    && !["hidden", "appealed"].includes(state.reports?.[item.id]?.status))) {
+    && !hidden.includes(state.reports?.[item.id]?.status))) {
     options.set(post.id, "回复 AI · " + (post.body || "").slice(0, 35));
   }
   for (const comment of commentsById.values()) {
@@ -361,6 +363,8 @@ function renderState(useStoredDraft) {
   receipt.textContent = stale ? "需要重新授权" : grantLabels[state.grant.status];
   $("#level-control").hidden = !state.autonomy_level;
   levelPicker.value = state.autonomy_level || "";
+  $("#edit-policy").hidden = !state.admission_policy || !state.policy_limits;
+  for (const option of levelPicker.options) option.disabled = option.value > (state.admission_policy?.max_level || "L2");
   $("#show-identity").textContent = "查看身份卡与权限 →";
   const revocable = !stale && ["active", "paused"].includes(state.grant.status);
   grantButton.textContent = revocable ? "撤销授权" : "重新授权";
@@ -371,10 +375,11 @@ function renderState(useStoredDraft) {
   $("#controller").textContent = state.account.controller;
   $("#controller-avatar").textContent = Array.from(state.account.controller)[0];
   $("#controller-avatar").setAttribute("aria-label", state.account.controller);
-  $("#platform-name").textContent = state.platform.name;
-  $("#policy-version").textContent = "策略 " + state.policy_version;
+  $(".identity .account-avatar").classList.toggle("alternate", state.account.id !== state.accounts[0].id);
+  $("#policy-version").textContent = "策略 " + state.policy_version.replace(/^policy-(.{8}).+$/, "$1");
+  $("#policy-version").title = state.policy_version;
   $("#skill-check").textContent = state.skill_verified ? "Skill SHA-256 已验证" : "Skill 校验未完成";
-  fillOptions($("#platform-picker"), state.platforms.map((platform) => [platform.id, platform.name + "（本地模拟）"]), state.platform.id);
+  fillOptions($("#platform-picker"), state.platforms.map((platform) => [platform.id, platform.name]), state.platform.id);
   fillOptions($("#account-picker"), state.accounts.map((account) => [account.id, account.name]), state.account.id);
   const token = state.token;
   $("#token-status").textContent = token
@@ -436,6 +441,7 @@ async function showIdentity(account) {
     const card = await request(query("/api/identity", {account}));
     if (sequence !== identitySequence) return;
     $("#identity-name").textContent = card.name;
+    $("#identity-card .account-avatar").classList.toggle("alternate", card.account_id !== state.accounts[0].id);
     $("#identity-handle").textContent = card.platform + " · @" + card.account_id + " · 本地模拟";
     const status = grantLabels[card.status] || "状态未知";
     summary.textContent = status + " · " + (levelLabels[card.level] || "权限等级未声明")
@@ -501,7 +507,10 @@ async function refreshPreview() {
       author.type = "button";
       author.setAttribute("aria-label", "查看身份卡 · " + post.author_name);
       author.addEventListener("click", () => void showIdentity(post.account_id));
-      head.append(author, node("span", "ai-tag", "AI 账号"));
+      const portrait = node("span", "account-avatar");
+      portrait.classList.toggle("alternate", post.account_id !== state.accounts[0].id);
+      portrait.append(icon("landscape"));
+      head.append(portrait, author, node("span", "ai-tag", "AI 账号"));
       if (state.reports) {
         const report = state.reports[post.id];
         if (report) {
@@ -529,7 +538,8 @@ async function refreshPreview() {
 
 async function load(useStoredDraft = false) {
   const next = await request(query("/api/state"));
-  if (state && (state.target?.version !== next.target?.version || state.target_state !== next.target_state)) {
+  if (state && (state.target?.version !== next.target?.version || state.target_state !== next.target_state
+      || state.policy_version !== next.policy_version)) {
     commentPage = undefined;
     pageNumber = 0;
     commentsById.clear();
@@ -552,6 +562,8 @@ function messageFor(error) {
     grant_changed: "授权已变化，请刷新后重新选择权限。",
     cannot_extend: "新的期限必须早于当前到期时间。",
     invalid_duration: "请选择有效的授权时长。",
+    invalid_policy: "请核对平台允许的审批时长和分发渠道。",
+    platform_policy_limit: "超过平台准入政策上限，请刷新后重试。",
     already_reported: "这条回复已有举报记录。",
     review_changed: "审核状态已变化，请按最新状态操作。",
     author_only: "请切换至这条回复的作者账号申请复核。",
@@ -588,12 +600,12 @@ async function change(command) {
   if (busy) return;
   busy = true;
   renderControls();
-  if (["remove", "hide_reported", "uphold_report", "restore_post"].includes(command.action)) {
+  if (["remove", "report", "hide_reported", "uphold_report", "restore_post", "set_platform_policy"].includes(command.action)) {
     commentPage = undefined;
     commentsById.clear();
     pageNumber = 0;
   }
-  if (["set_viewer", "remove", "hide_reported", "uphold_report", "restore_post"].includes(command.action)) {
+  if (["set_viewer", "remove", "report", "hide_reported", "uphold_report", "restore_post", "set_platform_policy"].includes(command.action)) {
     ++previewSequence;
     previewMessage("正在更新可见内容");
   }
@@ -605,6 +617,7 @@ async function change(command) {
     if (command.action === "publish") lastPublication = command;
     await load(useStoredDraft);
     notice({
+      set_platform_policy: result.changed ? "政策已生效，本平台账号需要重新授权" : "政策未变化，现有授权保留",
       set_autonomy: "自主权限已更新，旧令牌和审批已失效",
       shorten_grant: "授权已缩短，旧令牌和审批已失效",
       report: "举报已提交，等待版主审核", dismiss_report: "举报已驳回",
@@ -675,6 +688,35 @@ function confirmAction(title, message, onConfirm, buttonText, {cancelText = "取
   openChoice("#confirm", onConfirm, cancelFocus);
 }
 
+$("#edit-policy").addEventListener("click", () => {
+  const {admission_policy: policy, policy_limits: limits, policy_version: previous_version} = state;
+  $("#policy-scope").textContent = state.platform.name + " · 仅影响本平台模拟账号";
+  fillOptions($("#policy-level"), Object.entries(levelLabels), policy.max_level);
+  fillOptions($("#policy-duration"), Object.entries(durationLabels), String(policy.max_grant_seconds));
+  const approval = $("#policy-approval");
+  approval.max = limits.approval_seconds;
+  approval.value = policy.approval_seconds;
+  $("#policy-pending").checked = policy.hide_pending;
+  const channels = $("#policy-channels");
+  channels.replaceChildren(...limits.channels.map((channel) => {
+    const label = node("label");
+    const box = node("input");
+    box.type = "checkbox";
+    box.value = channel;
+    box.checked = policy.channels.includes(channel);
+    label.append(box, " " + (channelLabels[channel] || channel));
+    return label;
+  }));
+  openChoice("#policy-dialog", () => void change({
+    action: "set_platform_policy", previous_version,
+    policy: {
+      max_level: $("#policy-level").value, max_grant_seconds: Number($("#policy-duration").value),
+      approval_seconds: approval.valueAsNumber, hide_pending: $("#policy-pending").checked,
+      channels: [...channels.querySelectorAll("input:checked")].map((box) => box.value),
+    },
+  }));
+});
+
 function confirmDraftSwitch(picker, currentValue, switchTo) {
   const nextValue = picker.value;
   if (!hasUnsavedDraft()) {
@@ -698,6 +740,7 @@ levelPicker.addEventListener("change", () => {
 
 function chooseDuration(shorten) {
   const grantId = state.grant.id;
+  const previous_version = state.policy_version;
   const remaining = state.grant.expires_at - Date.now() / 1000;
   const options = state.grant_durations.filter((seconds) => !shorten || seconds < remaining);
   if (!options.length) return notice("当前授权即将到期，已无法缩短。");
@@ -707,7 +750,7 @@ function chooseDuration(shorten) {
   fillOptions($("#duration"), options.map((seconds) => [String(seconds), durationLabels[seconds]]),
     String(shorten ? options[0] : options.at(-1)));
   openChoice("#duration-dialog", () => void change({
-    action: shorten ? "shorten_grant" : "authorize", grant_id: grantId, duration_seconds: Number($("#duration").value),
+    action: shorten ? "shorten_grant" : "authorize", grant_id: grantId, previous_version, duration_seconds: Number($("#duration").value),
   }));
 }
 
@@ -883,6 +926,7 @@ setInterval(() => {
   if (!state || busy || document.hidden) return;
   const now = Date.now() / 1000;
   if (state.quotas.some((quota) => quota.retry_at && quota.retry_at <= now)
+      || savedDraft().approval?.expires_at <= now
       || state.deliveries.some((delivery) => delivery.deletion_requested_at === null && delivery.expires_at <= now)
       || (["active", "paused"].includes(state.grant.status) && state.grant.expires_at <= now)) {
     void load().catch(() => {});

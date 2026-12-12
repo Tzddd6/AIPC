@@ -91,6 +91,8 @@ class Backend:
                 "delivery_id": command.get("delivery_id"), "recipient": command.get("recipient"),
             })
         result = await self.call("aipc_manage", {**command, **account})
+        if action == "set_platform_policy" and result["changed"]:
+            self.tokens.clear()
         if action in ("authorize", "pause", "resume", "revoke", "set_autonomy", "shorten_grant"):
             self.tokens.pop(snapshot["account"]["id"], None)
         return result

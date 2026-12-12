@@ -1,10 +1,10 @@
 # 本地账号管理台
 
-管理台通过标准连接器操作共享 SQLite 中的模拟授权、审批、回复、观众偏好和数据回执。默认连接哔哩哔哩与开源示例论坛。浏览器不接收原始访问令牌或运行方私钥。
+管理台通过标准连接器操作共享 SQLite 中的模拟授权、审批、回复、观众偏好和数据回执。默认连接哔哩哔哩、Open Forum 和 Discourse。浏览器不接收原始访问令牌或运行方私钥。
 
 ## 启动
 
-在仓库根目录运行，使用 Python 3.11 或更新版本。
+需要 Python 3.11 或更新版本。以下命令用于 Windows PowerShell，其他系统见 [macOS / Linux 启动步骤](../README.md#30-秒上手)。请在仓库根目录运行。
 
 ~~~powershell
 py -3 -m venv .venv
@@ -27,6 +27,13 @@ py -3 -m venv .venv
 先批准一条草稿，再将账号从 L2 调到 L1，检查正文仍在且审批已失效。切到 L0 后只能查看草稿。切回 L2 后重新审批才能发布。旧账号默认 L2，权限按平台和账号保存，重新授权后延续上一次选择。每次实际变更同时作废短期令牌和所有待用审批，记录在「操作记录」中。
 
 本地模拟管理端通过 `aipc_manage` 的 `set_autonomy` 动作提交 `account_id`、`grant_id`、`previous_level` 和 `level`。过期的许可编号或不匹配的旧等级会返回 `grant_changed`。管理台根据 `aipc_snapshot.autonomy_level` 展示选择器。身份卡接口 `/api/identity?platform=discourse&account=discourse-welcome` 只输出展示字段。管理台的两个视角共用本机服务，仅供模拟演练。
+
+## 平台准入政策
+
+1. 在「账号总览」顶部选择哔哩哔哩，打开「平台准入政策」。选择 L1、最长 15 分钟，取消「原讨论页」，点击「发布政策」。
+2. 观众预览应显示该渠道未分发。重新授权时只能选 1 或 15 分钟，允许保存草稿，无法批准或发布。点账号名切换至另一账号，它也需要重新授权。
+3. 切换到开源示例论坛，查看该平台独立的权限和渠道。再切回哔哩哔哩，启用「原讨论页」与「举报待审期间隐藏回复」。举报一条回复，版主驳回后可恢复显示。
+4. 放宽到 L2 后，旧账号仍保持 L1。重新授权后还要手动切换账号权限，才可逐条审批。所有操作仅影响本地模拟数据。
 
 ## 临时授权与举报复核
 
@@ -57,4 +64,4 @@ $env:AIPC_CONNECTOR_CONFIG = 'D:\path\connector.json'
 .\.venv\Scripts\python.exe -m tests.conformance --manifest $env:AIPC_CONNECTOR_CONFIG
 ~~~
 
-设置变量后按启动指令再次启动管理台，即可独立体验该连接器。默认运行 `python -m tests.conformance` 会按[注册表](../pilots/registry.json)逐个验证试点，每个用例使用独立的临时数据库。[新平台接入指南](../docs/connectors.md)HTTP 合规测试会申请隔离命名空间并在结束后释放，不触碰正常演示数据。
+设置变量后按启动指令再次启动管理台，即可独立体验该连接器。默认运行 `python -m tests.conformance` 会按[注册表](../pilots/registry.json)逐个验证试点，每个用例使用独立的临时数据库。[新平台接入指南](../docs/connectors.md)。HTTP 合规测试会申请隔离命名空间并在结束后释放，不触碰正常演示数据。

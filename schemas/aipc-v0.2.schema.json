@@ -13,6 +13,17 @@
     { "$ref": "#/$defs/replyDraft" }
   ],
   "$defs": {
+    "admissionPolicy": {
+      "type": "object", "additionalProperties": false,
+      "required": ["max_level", "max_grant_seconds", "approval_seconds", "channels", "hide_pending"],
+      "properties": {
+        "max_level": { "enum": ["L0", "L1", "L2"] },
+        "max_grant_seconds": { "enum": [60, 900, 3600, 86400] },
+        "approval_seconds": { "type": "integer", "minimum": 1, "maximum": 86400 },
+        "channels": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/channel" } },
+        "hide_pending": { "type": "boolean" }
+      }
+    },
     "identifier": {
       "type": "string",
       "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$"
@@ -151,6 +162,7 @@
         "protocol_version": { "const": "0.2" },
         "environment": { "const": "simulation" },
         "policy_version": { "$ref": "#/$defs/identifier" },
+        "admission_policy": { "$ref": "#/$defs/admissionPolicy" },
         "read_per_minute": { "type": "integer", "minimum": 1, "maximum": 1000 },
         "test_targets": {
           "type": "object", "additionalProperties": false, "required": ["other_board", "private"],

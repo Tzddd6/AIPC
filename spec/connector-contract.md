@@ -32,6 +32,32 @@
 
 合规测试可用 `aipc_manage` 的 `rotate_policy`（`policy_version`）和 `update_target_version`（`target_version`）修改隔离环境的当前版本，验证另一连接器不会继续使用旧许可或审批。
 
+## 平台准入政策
+
+本地可选扩展由 `aipc_get_status.admission_policy` 表示。管理台从 `aipc_snapshot` 读取同一政策、版本与连接器边界 `policy_limits`。没有此扩展的连接器继续使用既有流程。
+
+模拟管理员通过 `aipc_manage` 提交完整政策。用刚读取的版本替换示例中的 `previous_version`。
+
+```json
+{
+  "action": "set_platform_policy",
+  "previous_version": "bilibili-demo-v2",
+  "policy": {
+    "max_level": "L1",
+    "max_grant_seconds": 900,
+    "approval_seconds": 60,
+    "channels": ["thread"],
+    "hide_pending": false
+  }
+}
+```
+
+- 等级上限为 L0、L1 或 L2。L2 仍需逐条审批。授权上限可选 60、900、3600 或 86400 秒。审批有效期最短 1 秒，受连接器上限和授权剩余时间约束。
+- 渠道必须是原始配置允许的子集。空数组关闭所有分发预览。待审隐藏影响预览和公开评论读取，版主仍可审核。观众的屏蔽偏好始终有效。
+- 版本冲突返回 `policy_changed`，非法配置返回 `invalid_request / invalid_policy`，越权授权或提级返回 `admission_denied / platform_policy_limit`。返回值含 `changed` 和 `policy_version`。未变化时保留原授权。
+- 变更在同一事务中撤销本平台有效和暂停中的授权、清除令牌和审批、请求删除已交付数据并审计。保留草稿、历史内容和额度。放宽政策不会提升已有账号的等级。重新授权时可传 `previous_version` 防止跨版本确认。
+- 连接器的 `profile.json` 可提供初始 `admission_policy`，仅新建存储时生效。已有存储通过管理操作更新。同平台连接器共享 SQLite 状态。此入口仅供受信任的本地演示使用。
+
 ## 评论、草稿与治理
 
 - 评论按 `created_at` 和 ID 倒序排列。首次调用省略 `cursor`，后续只用同一目标的 `next_cursor`，返回 `null` 时到达末页。游标锚已撤下时重新从第一页读取。摘要只含 `comment_id`、`parent_id`、`author_type`、脱敏摘要与时间。返回的目标正文和评论页显式标记 `content_trust: "untrusted_community_text"`，权限、审批和接收方由可信状态及签名请求独立判定。
@@ -46,4 +72,4 @@
 
 准入拒绝通过 `level` 和 `reason` 定位。平台是 `platform_stopped`，账号暂停是 `account_paused`，稿件是 `community_closed`、`target_self_only`、`target_comments_disabled` 或 `target_selected_comments`。失效或撤销的短期令牌仍返回 `invalid_token`。
 
-参考试点通过 `test_targets` 指定其他板块和私密目标，至少提供两个独立 AI 账号和一个可用分发渠道。合规配置应允许一次发布填满共享讨论串窗口，并提供可分别演示撤销触发和两秒内自然到期的接收方。`read_per_minute` 提供读取窗口的上限。[贡献指南](../CONTRIBUTING.md)
+参考试点通过 `test_targets` 指定其他板块和私密目标，至少提供两个独立 AI 账号和一个可用分发渠道。合规配置应允许一次发布填满共享讨论串窗口，并提供可分别演示撤销触发和两秒内自然到期的接收方。`read_per_minute` 提供读取窗口的上限。[反馈与修改说明](../CONTRIBUTING.md)

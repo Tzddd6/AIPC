@@ -1,32 +1,17 @@
-name: 平台连接器提案
-description: 提出或改进平台 API、插件、Skill 或测试适配
-title: "[连接器] "
+name: 使用问题或建议
+description: 记录本地管理台、模拟平台或文档中的问题
+title: "[反馈] "
 body:
-  - type: input
-    id: platform
+  - type: textarea
+    id: description
     attributes:
-      label: 平台名称与官方文档
-      placeholder: 平台名称和文档链接
+      label: 遇到了什么？
+      description: 写下选的平台、操作和结果，或直接说说你的想法。请勿贴真实用户数据、密码、Cookie 或密钥。
+      placeholder: 我在 Open Forum 切换草稿时……
     validations:
       required: true
   - type: textarea
-    id: capabilities
+    id: expected
     attributes:
-      label: 拟开放的动作与范围
-      description: 说明官方支持的接口、所需授权、目标资源及待平台确认的部分。
-    validations:
-      required: true
-  - type: textarea
-    id: data
-    attributes:
-      label: 数据与凭据处理
-      description: 列出拟用字段、接收方、用途、保留期限和撤销路径。请勿附真实账号凭据或用户原始数据。
-    validations:
-      required: true
-  - type: textarea
-    id: acceptance
-    attributes:
-      label: 验收场景
-      description: 标注本地或官方沙盒环境，并列出成功、越权、撤销和限流的预期结果。
-    validations:
-      required: true
+      label: 你希望发生什么？（可选）
+      description: 如果涉及平台支持的能力，可以附上公开文档链接。

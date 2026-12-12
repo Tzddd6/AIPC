@@ -1,17 +1,17 @@
 # Add a simulated community
 
-[中文](connectors.md) · [Connector contract](../spec/connector-contract.md) · [Contribution guide](../CONTRIBUTING.md)
+[中文](connectors.md) · [Connector contract](../spec/connector-contract.md) · [Feedback and changes](../CONTRIBUTING.md)
 
 ## 1. Start from a working template
 
-Install Python 3.11+ and the dependencies in the [quick start](../README.en.md#try-the-v021-console). From the repository root, activate the environment with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` on macOS / Linux. Use fictional data throughout.
+Install Python 3.11+ and the dependencies in the [quick start](../README.en.md#run-the-local-console). From the repository root, activate the environment with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` on macOS / Linux. Use fictional data throughout.
 
 ```bash
 python -m tools.new_connector garden-club
 python -m tests.conformance --manifest pilots/garden-club/connector/connector.json
 ```
 
-Expect four passing tests. The generator uses [Open Forum](../pilots/open-forum/) as a tested template, writes independent files under `pilots/garden-club/` and pins the Skill digest. Choose a unique ID of 1–48 lowercase ASCII letters, digits and single hyphens. Start with a letter and end with a letter or digit. The generator refuses to overwrite an existing directory.
+Expect five passing tests including a cross-connection policy check. The generator uses [Open Forum](../pilots/open-forum/) as a tested template, writes independent files under `pilots/garden-club/` and pins the Skill digest. Choose a unique ID of 1–48 lowercase ASCII letters, digits and single hyphens. Start with a letter and end with a letter or digit. The generator refuses to overwrite an existing directory.
 
 ## 2. Adapt the fixtures
 
@@ -65,4 +65,4 @@ python -m uvicorn app:app --app-dir console --host 127.0.0.1 --port 8767
 
 Check that all four platforms appear and that switching preserves separate drafts and viewer preferences. Empty registries, duplicate IDs, missing manifests and ID mismatches block default startup. CI tests all registered pilots and generates a separate sample connector.
 
-Include a pilot README, field mappings, references and licenses, isolation details, test results and steps to reproduce one success and one denial in your PR. The v0.2.1 implementation uses protocol version `0.2`.
+Include a pilot README, field mappings, references and licenses, isolation details, test results and steps to reproduce one success and one denial in your PR. The console uses protocol version `0.2`.

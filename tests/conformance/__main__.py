@@ -68,6 +68,34 @@ class Contract(IsolatedAsyncioTestCase):
     async def manage(client, action, **values):
         return await client.call("aipc_manage", {"action": action, **values})
 
+    async def test_platform_policy_across_connections(self):
+        async with self.session() as (first, second, status):
+            if "admission_policy" not in status:
+                self.skipTest("Optional admission policy extension")
+            token = await self.token(second)
+            policy = {**status["admission_policy"], "max_level": "L1", "max_grant_seconds": 60, "channels": []}
+            update = dict(previous_version=status["policy_version"], policy=policy)
+            await self.manage(first, "set_platform_policy", **update)
+            with self.assertRaisesRegex(Problem, "policy_changed"):
+                await self.manage(second, "set_platform_policy", **update)
+            with self.assertRaisesRegex(Problem, "invalid_token"):
+                await self.signed(second, status, token, "aipc_introspect", {})
+            current = await second.call("aipc_get_status")
+            VALIDATORS["0.2"].validate(current)
+            self.assertEqual(current["governance"]["delivery"]["allowed_channels"], [])
+            self.assertEqual((await second.call("aipc_preview_delivery", {"channel": "thread"}))["reason"], "channel_disabled")
+            for account in status["accounts"]:
+                snapshot = await second.call("aipc_snapshot", {"account_id": account["id"]})
+                self.assertEqual(snapshot["grant"]["status"], "revoked")
+                self.assertEqual(snapshot["autonomy_level"], "L1")
+            with self.assertRaisesRegex(Problem, "admission_denied"):
+                await self.manage(first, "authorize", duration_seconds=900)
+            await self.manage(first, "authorize")
+            grant = (await second.call("aipc_snapshot"))["grant"]
+            self.assertEqual(grant["expires_at"] - grant["issued_at"], 60)
+            with self.assertRaisesRegex(Problem, "admission_denied"):
+                await self.manage(second, "set_autonomy", previous_level="L1", level="L2", grant_id=grant["id"])
+
     async def test_access_proof_replay_policy_and_read_rate(self):
         async with self.session() as (first, second, status):
             token = await self.token(first)

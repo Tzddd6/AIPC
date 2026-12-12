@@ -7,6 +7,7 @@ from time import time
 from uuid import uuid4
 
 from .capabilities import comments, drafts
+from .constraints import policy
 from .constraints.approval import approval_matches, check_target_version, create_approval
 from .constraints.auth import LocalAuthority
 from .constraints.grant import (
@@ -43,6 +44,8 @@ class Engine:
         VALIDATORS["0.2"].validate(profile)
         self.profile = deepcopy(profile)
         self.governance = self.profile["governance"]
+        self.policy_limits = policy.defaults(self.governance)
+        self.initial_policy = policy.validate_policy(profile.get("admission_policy", self.policy_limits), self.policy_limits)
         self.namespace = profile["platform"]["id"]
         self.policy_version = profile["policy_version"]
         self.default_target = profile["target"]["id"]
@@ -65,10 +68,12 @@ class Engine:
     def initial_state(self, now):
         return {
             "policy_version": self.policy_version,
+            "admission_policy": deepcopy(self.initial_policy),
             "target_versions": {},
             "target_states": {}, "platform_enabled": True,
             "accounts": {account: {
-                "grant": self.new_grant(account, now, self.policy_version), "approval": None, "token": None,
+                "grant": self.new_grant(account, now, self.policy_version, self.initial_policy["max_grant_seconds"]),
+                "autonomy_level": self.initial_policy["max_level"], "approval": None, "token": None,
                 "draft": "感谢分享！这是一条等待人工审批的模拟回复。",
             } for account in self.accounts},
             "posts": [{
@@ -94,6 +99,8 @@ class Engine:
             with self.store.transaction(namespace, lambda: self.initial_state(self.clock())) as state:
                 now = self.clock()
                 state.setdefault("policy_version", self.policy_version)
+                state.setdefault("admission_policy", deepcopy(self.policy_limits))
+                policy.validate_policy(state["admission_policy"], self.policy_limits)
                 state.setdefault("target_versions", {})
                 state.setdefault("target_states", {})
                 state.setdefault("platform_enabled", True)
@@ -187,6 +194,8 @@ class Engine:
 
     def status(self, state, now, args):
         status = {**deepcopy(self.profile), "policy_version": state["policy_version"]}
+        status["admission_policy"] = deepcopy(state["admission_policy"])
+        status["governance"] = policy.effective_governance(self.governance, state["admission_policy"])
         target = self.target_context(state, self.default_target)
         for field in ("version", "target_state", "section_id", "contains_ai_generated_content"):
             if field in target:
@@ -316,7 +325,7 @@ class Engine:
     def preview_delivery(self, state, now, args):
         target_id = args.get("target_id", self.default_target)
         return delivery.preview_delivery(
-            moderation.visible_posts(state), self.accounts, state["viewer"], self.governance["delivery"]["allowed_channels"],
+            moderation.visible_posts(state), self.accounts, state["viewer"], state["admission_policy"]["channels"],
             target_id, args.get("channel"), target=self.target_context(state, target_id),
         )
 
@@ -347,7 +356,8 @@ class Engine:
             "platform": self.profile["platform"], "policy_version": state["policy_version"],
             "account": self.accounts[grant["account_id"]], "accounts": list(self.accounts.values()),
             "autonomy_level": autonomy_level(account),
-            "grant_durations": list(GRANT_DURATIONS),
+            "grant_durations": [s for s in GRANT_DURATIONS if s <= state["admission_policy"]["max_grant_seconds"]],
+            "admission_policy": deepcopy(state["admission_policy"]), "policy_limits": deepcopy(self.policy_limits),
             "reports": state.get("reports", {}),
             "grant": grant, "token": account["token"], "draft": account["draft"], "approval": approval,
             "draft_parent_id": drafts.primary_draft_parent(account),
@@ -360,7 +370,8 @@ class Engine:
             "platform_enabled": state["platform_enabled"], "comment_limits": self.comment_limits,
             "posts": state["posts"], "events": state["events"], "viewer": state["viewer"],
             "deliveries": state["deliveries"], "community": state["communities"][self.default_target],
-            "governance": self.governance, "data_uses": list(self.data_uses.values()),
+            "governance": policy.effective_governance(self.governance, state["admission_policy"]),
+            "data_uses": list(self.data_uses.values()),
             "quotas": rolling_windows(state["posts"], self.governance["rate_limits"], grant["account_id"], self.default_target, now),
         }
 
@@ -369,11 +380,15 @@ class Engine:
         account = self.account(state, args)
         grant = account["grant"]
         check_autonomy(account, action)
+        if action == "set_platform_policy":
+            return self.set_platform_policy(state, args, now)
         if action == "set_autonomy":
             check_active_grant(grant, state["policy_version"], now)
             level = args.get("level")
             if level not in AUTONOMY_LEVELS:
                 raise Problem("invalid_request")
+            if level > state["admission_policy"]["max_level"]:
+                raise Problem("admission_denied", reason="platform_policy_limit")
             previous = autonomy_level(account)
             if args.get("grant_id") != grant["id"] or args.get("previous_level") != previous:
                 raise Problem("admission_denied", reason="grant_changed")
@@ -386,9 +401,12 @@ class Engine:
             self.invalidate_approvals(state, account, grant["id"])
             self.audit(state, action, now, f"{grant['account_id']} · 授权缩短至 {args['duration_seconds']} 秒")
         elif action in ("authorize", "pause", "resume", "revoke"):
+            if action == "authorize" and args.get("previous_version", state["policy_version"]) != state["policy_version"]:
+                raise Problem("policy_changed")
             if "grant_id" in args and args["grant_id"] != grant["id"]:
                 raise Problem("admission_denied", reason="grant_changed")
-            self.update_grant(state, account, action, now, args.get("duration_seconds", 86400))
+            duration = args.get("duration_seconds", state["admission_policy"]["max_grant_seconds"])
+            self.update_grant(state, account, action, now, duration)
         elif action in ("create_draft", "edit_draft", "cancel_draft") or (action == "approve" and "draft_id" in args):
             return self.manage_drafts(state, account, action, args, now)
         elif action in ("approve", "save_draft"):
@@ -445,12 +463,33 @@ class Engine:
             raise Problem("invalid_request")
         return {}
 
+    def set_platform_policy(self, state, args, now):
+        if args.get("previous_version") != state["policy_version"]:
+            raise Problem("policy_changed")
+        updated = policy.validate_policy(args.get("policy"), self.policy_limits)
+        if updated == state["admission_policy"]:
+            return {"changed": False, "policy_version": state["policy_version"]}
+        previous = state["policy_version"]
+        version = identifier("policy")
+        state.update(admission_policy=updated, policy_version=version)
+        for account in state["accounts"].values():
+            grant = account["grant"]
+            if grant["status"] in ("active", "paused"):
+                grant["status"] = "revoked"
+            self.invalidate_approvals(state, account, grant["id"])
+            account["autonomy_level"] = min(autonomy_level(account), updated["max_level"])
+        self.expire(state, now)
+        self.audit(state, "set_platform_policy", now, f"平台准入政策更新 · {previous[:96]} → {version}")
+        return {"changed": True, "policy_version": version}
+
     def update_grant(self, state, account, action, now, duration=86400):
         grant = account["grant"]
         policy_version = state["policy_version"]
         status = next_grant_status(grant, action, policy_version, now)
         if action == "authorize":
             replacement = self.new_grant(grant["account_id"], now, policy_version, duration)
+            if duration > state["admission_policy"]["max_grant_seconds"]:
+                raise Problem("admission_denied", reason="platform_policy_limit")
             if grant["policy_version"] != policy_version:
                 grant["status"] = "revoked"
                 self.expire(state, now)
@@ -504,7 +543,7 @@ class Engine:
             check_target_version(args.get("target_version"), target["version"])
             draft["approval"] = create_approval(
                 grant=grant, target=target, body=draft["body"], operation_id=draft_id, parent_id=draft["parent_id"],
-                now=now, ttl=self.governance["approval"]["ttl_seconds"],
+                now=now, ttl=state["admission_policy"]["approval_seconds"],
             )
         else:
             body, _, parent_id = self.publication_inputs({**args, "operation_id": draft_id})
@@ -530,7 +569,7 @@ class Engine:
             body, operation_id, parent_id = self.publication_inputs(args)
             account["approval"] = create_approval(
                 grant=grant, target=target, body=body, operation_id=operation_id, parent_id=parent_id,
-                now=now, ttl=self.governance["approval"]["ttl_seconds"],
+                now=now, ttl=state["admission_policy"]["approval_seconds"],
             )
         else:
             saved_parent = drafts.primary_draft_parent(account)
