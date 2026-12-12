@@ -8,6 +8,7 @@ from unittest import TestCase
 
 from aipc_core import Engine, Problem
 from aipc_core.auth import LocalSigner
+from aipc_core.constraints.identity import verify_identity
 from aipc_core.store import SQLiteStore
 from aipc_core.validation import ROOT, validate_grant, validate_profile
 
@@ -28,6 +29,16 @@ def profile_and_targets():
 
 
 class ValidationTest(TestCase):
+    def test_identity_binds_account_platform_and_provider(self):
+        for name in ("bilibili", "open-forum", "discourse"):
+            profile = read(f"pilots/{name}/connector/profile.json")
+            platform = profile["platform"]
+            for account in profile["accounts"]:
+                self.assertEqual(verify_identity(platform, account), "verified_demo")
+                for field in ("controller", "model_provider", "name"):
+                    self.assertEqual(verify_identity(platform, {**account, field: "altered"}), "invalid")
+                self.assertEqual(verify_identity({**platform, "id": "custom"}, account), "unverified")
+
     def test_v01_origin_digest_and_grant_subset(self):
         profile = read("examples/forum/profile.json")
         grant = read("examples/forum/grant.json")
@@ -139,6 +150,42 @@ class CoreTest(TestCase):
             self.call("aipc_publish", data, engine=another)
         self.assertEqual(error.exception.status, 429)
         self.assertEqual(error.exception.headers["Retry-After"], "86400")
+
+    def test_temporary_grant_bounds_tokens_approvals_and_cleanup(self):
+        def manage(action, **args):
+            return self.engine.execute("aipc_manage", {"action": action, **args})
+
+        grant_id = self.grant["id"]
+        for duration in (0, True, 60.0, 86401):
+            with self.assertRaisesRegex(Problem, "invalid_request"):
+                manage("shorten_grant", grant_id=grant_id, duration_seconds=duration)
+        manage("shorten_grant", grant_id=grant_id, duration_seconds=60)
+        with self.assertRaisesRegex(Problem, "invalid_token"):
+            self.call("aipc_introspect", {})
+        with self.assertRaisesRegex(Problem, "admission_denied"):
+            manage("shorten_grant", grant_id=grant_id, duration_seconds=900)
+        issued = self.engine.execute("aipc_issue_token", {"grant_id": grant_id, "public_key": self.signer.public_key})
+        self.token = issued["token"]
+        self.assertEqual(issued["expires_at"], self.now + 60)
+        manage("approve", body="temporary", operation_id="test")
+        self.assertEqual(self.engine.execute("aipc_snapshot")["approval"]["expires_at"], self.now + 60)
+        self.now += 58
+        self.call("aipc_read_target", {"target_id": self.targets[0]["id"], "recipient": "mock-model",
+                                      "purpose": "task_execution", "data_category": "public_thread_text"})
+        manage("pause")
+        self.now += 2
+        expired = self.engine.execute("aipc_snapshot")
+        self.assertEqual(expired["grant"]["status"], "expired")
+        self.assertEqual(expired["deliveries"][0]["deletion_reason"], "grant_expired")
+        self.assertIsNone(expired["approval"])
+        with self.assertRaisesRegex(Problem, "admission_denied"):
+            manage("resume")
+        manage("authorize", duration_seconds=900)
+        renewed = self.engine.execute("aipc_snapshot")
+        self.assertEqual(renewed["grant"]["expires_at"], self.now + 900)
+        self.assertEqual(sum(e["action"] == "grant_expired" for e in renewed["events"]), 1)
+        with self.assertRaisesRegex(Problem, "admission_denied"):
+            manage("shorten_grant", grant_id=grant_id, duration_seconds=60)
 
     def test_data_lifecycle_and_no_body_in_audit(self):
         data = {"target_id": self.targets[0]["id"], "recipient": "mock-model", "purpose": "task_execution",

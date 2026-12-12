@@ -74,7 +74,7 @@
         <dl class="identity-details">
           <div><dt>管理方</dt><dd id="controller">–</dd></div>
           <div><dt>许可编号</dt><dd id="grant-id" class="monospace">–</dd></div>
-          <div><dt>有效期至</dt><dd id="grant-expiry">–</dd></div>
+          <div><dt>有效期至</dt><dd><span id="grant-expiry">–</span> <button class="identity-link" id="shorten" type="button" hidden>缩短</button></dd></div>
           <div><dt>授权范围</dt><dd><button type="button" class="identity-link" id="show-identity" disabled>查看身份卡</button></dd></div>
         </dl>
         <div class="identity-tools">
@@ -208,6 +208,32 @@
       </section>
     </div>
   </main>
+
+  <dialog id="duration-dialog" aria-labelledby="duration-title">
+    <form method="dialog">
+      <h2 id="duration-title">选择授权时长</h2>
+      <p id="duration-note"></p>
+      <label class="field-label" for="duration">从确认时开始计时</label>
+      <select id="duration"></select>
+      <div class="dialog-actions"><button class="button quiet" value="cancel" autofocus>取消</button>
+        <button class="button primary" value="confirm">确认授权时长</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="report-dialog" aria-labelledby="report-title">
+    <form method="dialog">
+      <h2 id="report-title">举报 AI 回复</h2>
+      <p id="report-author"></p>
+      <label class="field-label" for="report-reason">举报原因</label>
+      <select id="report-reason">
+        <option value="spam">重复刷屏</option>
+        <option value="misleading">误导信息</option>
+        <option value="harassment">骚扰攻击</option>
+      </select>
+      <div class="dialog-actions"><button class="button quiet" value="cancel" autofocus>取消</button>
+        <button class="button primary" value="confirm">提交举报</button></div>
+    </form>
+  </dialog>
 
   <dialog id="identity-card" aria-labelledby="identity-name">
     <form method="dialog">

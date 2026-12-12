@@ -156,6 +156,10 @@ select {
 .preview-message svg { width: 18px; height: 18px; }
 .reply + .reply { margin-top: 10px; padding-top: 10px; border-top: 1px solid #dfe7f0; }
 .reply-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.report-link { margin-left: auto; font-size: .83rem; }
+.review-actions { display: flex; flex-wrap: wrap; flex-shrink: 0; gap: 5px; max-width: 55%; }
+#moderation-posts .post-detail small { white-space: normal; }
+#shorten { font-size: .8rem; }
 .reply-name { color: #324863; font-weight: 700; font-size: .88rem; }
 .reply p { margin: 6px 0 3px; font-size: .93rem; overflow-wrap: anywhere; white-space: pre-wrap; }
 .reply time { color: var(--muted); font-size: .78rem; }

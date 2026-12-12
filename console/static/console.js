@@ -3,6 +3,12 @@ const draft = $("#draft");
 const viewer = $("#viewer");
 const grantButton = $("#grant-button");
 const levelPicker = $("#autonomy");
+const durationLabels = {60: "1 分钟", 900: "15 分钟", 3600: "1 小时", 86400: "24 小时"};
+const reportReasons = {spam: "重复刷屏", misleading: "误导信息", harassment: "骚扰攻击"};
+const reviewLabels = {
+  pending: "待审核", dismissed: "举报已驳回", hidden: "已隐藏，可申诉", appealed: "申诉待复核",
+  restored: "已恢复", removed: "已撤下",
+};
 const levelLabels = {L0: "L0 · 只读", L1: "L1 · 可写草稿", L2: "L2 · 逐条审批"};
 const grantLabels = {active: "已授权", paused: "已暂停", revoked: "已撤销", expired: "已到期", policy_changed: "需要重新授权"};
 const draftButtons = [...document.querySelectorAll("[data-action]")];
@@ -111,6 +117,7 @@ function renderControls() {
   draft.disabled = !state || busy || readOnly;
   viewer.disabled = !state || busy;
   grantButton.disabled = !state || busy;
+  $("#shorten").disabled = busy || !active;
   for (const id of ["platform-picker", "account-picker", "reply-parent", "recipient", "admission-switch", "ai-reply-switch",
     "draft-picker", "platform-admission", "target-state", "work-filter", "selected-comments-approval", "read-comments"]) {
     $("#" + id).disabled = !state || busy;
@@ -133,7 +140,7 @@ function renderControls() {
       || (action === "approve" && saved.id && unsaved)
       || (action === "publish" && (!currentApproval || !state.connector_connected));
   }
-  for (const button of document.querySelectorAll("#moderation-posts button, #delivery-list button")) button.disabled = busy;
+  for (const button of document.querySelectorAll("#moderation-posts button, #post-list button, #delivery-list button, .report-link")) button.disabled = busy;
   $("#draft-length").textContent = draft.value.length + " / 500";
   const status = $("#approval-status");
   status.textContent = !canApprove ? levelLabels[state.autonomy_level] : currentApproval ? "已批准" : bodyReady ? "待审批" : "无草稿";
@@ -168,19 +175,39 @@ function renderQuotas() {
   }
 }
 
+function reviewButton(post, action, label) {
+  const button = node("button", "button quiet", label);
+  button.type = "button";
+  button.addEventListener("click", () => {
+    const command = {action, post_id: post.id};
+    if (action === "uphold_report") {
+      confirmAction("维持处理并撤下？", "将清除回复正文，保留 AI 标记和审计记录。", () => void change(command), "确认撤下");
+    } else {
+      void change(command);
+    }
+  });
+  return button;
+}
+
 function renderPosts() {
   const list = $("#post-list");
   const moderation = $("#moderation-posts");
   list.replaceChildren();
   moderation.replaceChildren();
   for (const post of state.posts) {
+    const report = state.reports?.[post.id];
+    const author = state.accounts.find((account) => account.id === post.account_id)?.name || post.account_id;
     const row = node("li");
     const detail = node("div", "post-detail");
     detail.append(
       node("strong", "", post.body ?? "已撤下的 AI 回复"),
       node("small", "", (post.removed_at ? "已撤下" : "已保留") + " · " + date(post.removed_at ?? post.created_at)),
     );
+    if (report) detail.append(node("small", "", author + " · " + reviewLabels[report.status]));
     row.append(detail);
+    if (report?.status === "hidden" && post.account_id === state.account.id) {
+      row.append(reviewButton(post, "appeal", "申请复核"));
+    }
     list.append(row);
     if (!post.removed_at) {
       const moderate = node("li");
@@ -188,8 +215,18 @@ function renderPosts() {
       button.type = "button";
       button.dataset.post = post.id;
       button.setAttribute("aria-label", "撤下 " + post.id);
-      moderate.append(node("span", "post-detail",
-        (state.accounts.find((account) => account.id === post.account_id)?.name || post.account_id) + " · AI 回复"), button);
+      const info = node("div", "post-detail");
+      info.append(node("strong", "", author + " · " + post.body));
+      if (report) info.append(node("small", "", reportReasons[report.reason] + " · " + reviewLabels[report.status]));
+      const actions = node("div", "review-actions");
+      if (report?.status === "pending") {
+        actions.append(reviewButton(post, "dismiss_report", "驳回"), reviewButton(post, "hide_reported", "暂时隐藏"));
+      } else if (report?.status === "appealed") {
+        actions.append(reviewButton(post, "restore_post", "恢复展示"), reviewButton(post, "uphold_report", "维持撤下"));
+      } else {
+        actions.append(button);
+      }
+      moderate.append(info, actions);
       moderation.append(moderate);
     }
   }
@@ -241,7 +278,8 @@ function renderDraftSelection(useStoredDraft) {
   const parent = $("#reply-parent");
   const selected = useStoredDraft ? saved.parent_id || "" : parent.value;
   const options = new Map([["", "回复原始讨论"]]);
-  for (const post of state.posts.filter((item) => item.removed_at === null)) {
+  for (const post of state.posts.filter((item) => item.removed_at === null
+    && !["hidden", "appealed"].includes(state.reports?.[item.id]?.status))) {
     options.set(post.id, "回复 AI · " + (post.body || "").slice(0, 35));
   }
   for (const comment of commentsById.values()) {
@@ -347,6 +385,7 @@ function renderState(useStoredDraft) {
   $("#grant-id").textContent = grantId.length > 24 ? grantId.slice(0, 15) + "…" + grantId.slice(-6) : grantId;
   $("#grant-id").title = grantId;
   $("#grant-expiry").textContent = date(state.grant.expires_at);
+  $("#shorten").hidden = !active || !state.grant_durations?.some((seconds) => seconds < state.grant.expires_at - Date.now() / 1000);
   $("#target-title").textContent = state.target?.title ?? (active ? "样例内容暂不可用" : "已停止读取样例内容");
   $("#target-meta").textContent = (state.target?.id ?? state.target_id) + (state.target_state ? " · " + targetLabels[state.target_state] : "");
   const capabilities = state.capabilities || [];
@@ -402,6 +441,8 @@ async function showIdentity(account) {
     summary.textContent = status + " · " + (levelLabels[card.level] || "权限等级未声明")
       + (card.target_admitted ? "" : " · 当前目标不可用");
     const rows = [
+      ["身份核验", {verified_demo: "本地模拟声明签名有效", invalid: "签名校验失败"}[card.verification] || "未核验"],
+      ["许可到期", date(card.expires_at)],
       ["管理方", card.controller],
       ["模型提供方", card.model_provider || "未声明"],
       ["授权资源", card.resources.join("、")],
@@ -461,6 +502,22 @@ async function refreshPreview() {
       author.setAttribute("aria-label", "查看身份卡 · " + post.author_name);
       author.addEventListener("click", () => void showIdentity(post.account_id));
       head.append(author, node("span", "ai-tag", "AI 账号"));
+      if (state.reports) {
+        const report = state.reports[post.id];
+        if (report) {
+          head.append(node("small", "muted", reviewLabels[report.status]));
+        } else {
+          const flag = node("button", "identity-link report-link", "举报");
+          flag.type = "button";
+          flag.addEventListener("click", () => {
+            $("#report-author").textContent = post.author_name + " · " + post.body.slice(0, 60);
+            openChoice("#report-dialog", () => void change({
+              action: "report", post_id: post.id, reason: $("#report-reason").value,
+            }));
+          });
+          head.append(flag);
+        }
+      }
       article.append(head, node("p", "", post.body), timestamp(post.created_at));
       return article;
     });
@@ -493,6 +550,11 @@ function messageFor(error) {
   }
   const reason = {
     grant_changed: "授权已变化，请刷新后重新选择权限。",
+    cannot_extend: "新的期限必须早于当前到期时间。",
+    invalid_duration: "请选择有效的授权时长。",
+    already_reported: "这条回复已有举报记录。",
+    review_changed: "审核状态已变化，请按最新状态操作。",
+    author_only: "请切换至这条回复的作者账号申请复核。",
     read_only: "只读权限下无法修改草稿。",
     approval_disabled: "需要 L2 权限才能审批和发布。",
     data_use_denied: "接收方或用途未获授权，未交付数据。",
@@ -526,7 +588,12 @@ async function change(command) {
   if (busy) return;
   busy = true;
   renderControls();
-  if (command.action === "set_viewer" || command.action === "remove") {
+  if (["remove", "hide_reported", "uphold_report", "restore_post"].includes(command.action)) {
+    commentPage = undefined;
+    commentsById.clear();
+    pageNumber = 0;
+  }
+  if (["set_viewer", "remove", "hide_reported", "uphold_report", "restore_post"].includes(command.action)) {
     ++previewSequence;
     previewMessage("正在更新可见内容");
   }
@@ -539,6 +606,10 @@ async function change(command) {
     await load(useStoredDraft);
     notice({
       set_autonomy: "自主权限已更新，旧令牌和审批已失效",
+      shorten_grant: "授权已缩短，旧令牌和审批已失效",
+      report: "举报已提交，等待版主审核", dismiss_report: "举报已驳回",
+      hide_reported: "回复已隐藏，作者可在内容保留面板申请复核",
+      appeal: "申诉已提交", restore_post: "已恢复展示，仍按观众偏好分发", uphold_report: "回复已撤下",
       authorize: "已签发新的模拟授权", revoke: "授权已撤销，历史内容仍可查看",
       approve: "草稿已批准", save_draft: "草稿已保存",
       create_draft: "新草稿已保存", edit_draft: "草稿已更新", cancel_draft: "草稿已取消",
@@ -586,18 +657,22 @@ async function loadComments(cursor) {
   }
 }
 
-function confirmAction(title, message, onConfirm, buttonText, {cancelText = "取消", cancelFocus} = {}) {
-  const dialog = $("#confirm");
-  $("#confirm-title").textContent = title;
-  $("#confirm-message").textContent = message;
-  $("#confirm-cancel").textContent = cancelText;
-  $("#confirm-action").textContent = buttonText;
+function openChoice(selector, onConfirm, cancelFocus) {
+  const dialog = $(selector);
   dialog.returnValue = "cancel";
   dialog.addEventListener("close", () => {
     if (dialog.returnValue === "confirm") onConfirm();
     else cancelFocus?.focus();
   }, {once: true});
   dialog.showModal();
+}
+
+function confirmAction(title, message, onConfirm, buttonText, {cancelText = "取消", cancelFocus} = {}) {
+  $("#confirm-title").textContent = title;
+  $("#confirm-message").textContent = message;
+  $("#confirm-cancel").textContent = cancelText;
+  $("#confirm-action").textContent = buttonText;
+  openChoice("#confirm", onConfirm, cancelFocus);
 }
 
 function confirmDraftSwitch(picker, currentValue, switchTo) {
@@ -621,10 +696,27 @@ levelPicker.addEventListener("change", () => {
     + "」。现有令牌和审批将失效，草稿仍会保留。", () => void change(command), "确认更改");
 });
 
+function chooseDuration(shorten) {
+  const grantId = state.grant.id;
+  const remaining = state.grant.expires_at - Date.now() / 1000;
+  const options = state.grant_durations.filter((seconds) => !shorten || seconds < remaining);
+  if (!options.length) return notice("当前授权即将到期，已无法缩短。");
+  $("#duration-title").textContent = shorten ? "缩短授权" : "重新授权";
+  $("#duration-note").textContent = shorten ? "将立即作废旧令牌和审批。到期后停止读取与发布，并请求删除已交付数据。"
+    : "授权到期后停止读取与发布，并向接收方请求删除数据。";
+  fillOptions($("#duration"), options.map((seconds) => [String(seconds), durationLabels[seconds]]),
+    String(shorten ? options[0] : options.at(-1)));
+  openChoice("#duration-dialog", () => void change({
+    action: shorten ? "shorten_grant" : "authorize", grant_id: grantId, duration_seconds: Number($("#duration").value),
+  }));
+}
+
+$("#shorten").addEventListener("click", () => chooseDuration(true));
 grantButton.addEventListener("click", () => {
   if (!state) return;
   if (!["active", "paused"].includes(state.grant.status) || state.grant.policy_version !== state.policy_version) {
-    void change({action: "authorize"});
+    if (state.grant_durations) chooseDuration(false);
+    else void change({action: "authorize"});
     return;
   }
   confirmAction("撤销模拟授权？", "撤销将终止读取和新发布，并作废待使用的审批。已发布的 AI 回复继续保留。",
@@ -792,7 +884,7 @@ setInterval(() => {
   const now = Date.now() / 1000;
   if (state.quotas.some((quota) => quota.retry_at && quota.retry_at <= now)
       || state.deliveries.some((delivery) => delivery.deletion_requested_at === null && delivery.expires_at <= now)
-      || (state.grant.status === "active" && state.grant.expires_at <= now)) {
+      || (["active", "paused"].includes(state.grant.status) && state.grant.expires_at <= now)) {
     void load().catch(() => {});
   }
 }, 2000);

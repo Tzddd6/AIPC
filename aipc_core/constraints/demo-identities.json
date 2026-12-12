@@ -1,0 +1,17 @@
+{
+  "public_key": "e4c75623c243361ed3cadf8620b563c422d296d8a7f710d767ee60e8d28a1d08",
+  "signatures": {
+    "bilibili": {
+      "demo-ai-assistant": "56aba2fbf2443b29031b73dea5e131909377a40e350eabf27fdfe2695b4f3b56fc4b0b55159dbddb8126a7ec1835c5fc6370d8b2eeca96e2ac31051c3d783c0b",
+      "demo-comment-assistant": "41bfc75d80d0bc4ff1a11dcd0f43e0ea6fd7b386aaa4084d7c8c871d9227ee30b7526dbaa6fe61af3c108e54119949ba6063729b2405e8b656094018a85f410c"
+    },
+    "open-forum": {
+      "forum-helper": "479f8e4b1be3f1d2ffa816f9b68db3bfc886cb8b7f24ad017ebdb49a0e2ef04d1bfe9cdc65d1d113d1172f97f3cba1d03445bda3c2b2d8ca0cb326b2c56b9c01",
+      "forum-indexer": "96d0007de17f8dadf98e35d1dd5a844ea0814458c03bbaf2564cb9760ca60637fe7291a3f4ac77edaee85ac21af1b1022adebcf4cfc9d82d25a6b4e0859ef804"
+    },
+    "discourse": {
+      "discourse-welcome": "64226afc6b681daef2e386cbf1e1fc97679ec24b10ac3d0aa7304864fe34d97614450fa89a8241be283111fa540bbf561dbf0d5a8ece8afbadd6de6ef3577b0b",
+      "discourse-curator": "8290622e928dcb7ddcf0d85a830ceba828a5c8035c1b565886ff01e64d6268a05c688dcf6ff57eb456ad52a22985fdc4a6a58c63ba3288dd1f5df49060c4c20c"
+    }
+  }
+}

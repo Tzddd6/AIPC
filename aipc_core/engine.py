@@ -10,7 +10,7 @@ from .capabilities import comments, drafts
 from .constraints.approval import approval_matches, check_target_version, create_approval
 from .constraints.auth import LocalAuthority
 from .constraints.grant import (
-    AUTONOMY_LEVELS, autonomy_level, check_autonomy,
+    AUTONOMY_LEVELS, GRANT_DURATIONS, autonomy_level, check_autonomy, shorten_grant,
     check_active_grant, check_platform_admission, check_reply_target, check_target_scope, grant_status, new_grant, next_grant_status,
 )
 from .constraints.rate_limit import (
@@ -59,8 +59,8 @@ class Engine:
         if self.comment_limits["max_items"] < self.comment_limits["max_page_size"]:
             raise ValueError("The rolling comment item limit must fit one maximum-sized page")
 
-    def new_grant(self, account_id, now, policy_version):
-        return new_grant(identifier("grant"), account_id, now, policy_version, self.resource, self.data_uses.values())
+    def new_grant(self, account_id, now, policy_version, duration=86400):
+        return new_grant(identifier("grant"), account_id, now, policy_version, self.resource, self.data_uses.values(), duration)
 
     def initial_state(self, now):
         return {
@@ -124,6 +124,12 @@ class Engine:
             raise Problem("authorization_unavailable") from None
 
     def expire(self, state, now):
+        for account in state["accounts"].values():
+            grant = account["grant"]
+            if grant["status"] in ("active", "paused") and now >= grant["expires_at"]:
+                grant["status"] = "expired"
+                self.invalidate_approvals(state, account, grant["id"])
+                self.audit(state, "grant_expired", now, f"{grant['account_id']} · 授权已到期")
         for collection in ("tokens", "used_proofs"):
             state[collection] = {key: value for key, value in state[collection].items()
                                  if (value["expires_at"] if isinstance(value, dict) else value) > now}
@@ -230,7 +236,7 @@ class Engine:
                 (cursor is not None and (not isinstance(cursor, str) or not IDENTIFIER.fullmatch(cursor)))):
             raise Problem("invalid_request")
         check_comment_page_size(page_size, self.comment_limits, now)
-        page = comments.comment_page(comments.public_comments(target, state["posts"]), cursor, page_size)
+        page = comments.comment_page(comments.public_comments(target, moderation.visible_posts(state)), cursor, page_size)
         count = len(page["comments"])
         enforce_comment_quota(state["comment_reads"], grant["account_id"], count, self.comment_limits, now)
         state["comment_reads"].append({"account_id": grant["account_id"], "at": now, "pages": 1, "items": count})
@@ -279,7 +285,7 @@ class Engine:
                 raise Problem("operation_conflict")
             return {"allowed": True, "post_id": existing["id"], "replayed": True}
         community = state["communities"][target["id"]]
-        visible_comments = comments.public_comments(target, state["posts"]) if parent_id else None
+        visible_comments = comments.public_comments(target, moderation.visible_posts(state)) if parent_id else None
         check_reply_target(state["posts"], target, parent_id, community, visible_comments=visible_comments)
         queued = drafts.get_draft(account, draft_id) if draft_id is not None else None
         approval = queued["approval"] if queued is not None else account["approval"]
@@ -310,7 +316,7 @@ class Engine:
     def preview_delivery(self, state, now, args):
         target_id = args.get("target_id", self.default_target)
         return delivery.preview_delivery(
-            state["posts"], self.accounts, state["viewer"], self.governance["delivery"]["allowed_channels"],
+            moderation.visible_posts(state), self.accounts, state["viewer"], self.governance["delivery"]["allowed_channels"],
             target_id, args.get("channel"), target=self.target_context(state, target_id),
         )
 
@@ -341,6 +347,8 @@ class Engine:
             "platform": self.profile["platform"], "policy_version": state["policy_version"],
             "account": self.accounts[grant["account_id"]], "accounts": list(self.accounts.values()),
             "autonomy_level": autonomy_level(account),
+            "grant_durations": list(GRANT_DURATIONS),
+            "reports": state.get("reports", {}),
             "grant": grant, "token": account["token"], "draft": account["draft"], "approval": approval,
             "draft_parent_id": drafts.primary_draft_parent(account),
             "drafts": [
@@ -373,8 +381,14 @@ class Engine:
                 account["autonomy_level"] = level
                 self.invalidate_approvals(state, account, grant["id"])
                 self.audit(state, action, now, f"{grant['account_id']} · {previous} → {level}")
+        elif action == "shorten_grant":
+            shorten_grant(grant, args, state["policy_version"], now)
+            self.invalidate_approvals(state, account, grant["id"])
+            self.audit(state, action, now, f"{grant['account_id']} · 授权缩短至 {args['duration_seconds']} 秒")
         elif action in ("authorize", "pause", "resume", "revoke"):
-            self.update_grant(state, account, action, now)
+            if "grant_id" in args and args["grant_id"] != grant["id"]:
+                raise Problem("admission_denied", reason="grant_changed")
+            self.update_grant(state, account, action, now, args.get("duration_seconds", 86400))
         elif action in ("create_draft", "edit_draft", "cancel_draft") or (action == "approve" and "draft_id" in args):
             return self.manage_drafts(state, account, action, args, now)
         elif action in ("approve", "save_draft"):
@@ -416,23 +430,31 @@ class Engine:
                 raise Problem("invalid_request")
             state["viewer"]["hide_ai_generated_works"] = enabled
             self.audit(state, action, now, "已更新作品级 AI 标签屏蔽偏好")
+        elif action == "report" or (isinstance(action, str) and action in moderation.REVIEW_ACTIONS):
+            post, label = moderation.review_post(state, action, args, grant["account_id"], now)
+            self.audit(state, action, now, label, content_id=post["id"],
+                       operation_id=post.get("operation_id"), delivery_id=post.get("delivery_id"))
         elif action == "remove":
             post = moderation.withdraw_post(state["posts"], args.get("post_id"), now)
+            report = state.get("reports", {}).get(post["id"])
+            if report:
+                report.update(status="removed", updated_at=now)
             self.audit(state, action, now, "撤下 AI 回复并清除正文", content_id=post["id"],
                        operation_id=post.get("operation_id"), delivery_id=post.get("delivery_id"))
         else:
             raise Problem("invalid_request")
         return {}
 
-    def update_grant(self, state, account, action, now):
+    def update_grant(self, state, account, action, now, duration=86400):
         grant = account["grant"]
         policy_version = state["policy_version"]
         status = next_grant_status(grant, action, policy_version, now)
         if action == "authorize":
+            replacement = self.new_grant(grant["account_id"], now, policy_version, duration)
             if grant["policy_version"] != policy_version:
                 grant["status"] = "revoked"
                 self.expire(state, now)
-            account["grant"] = self.new_grant(grant["account_id"], now, policy_version)
+            account["grant"] = replacement
         else:
             grant["status"] = status
         self.invalidate_approvals(state, account, grant["id"], revoke_tokens=action != "pause")
