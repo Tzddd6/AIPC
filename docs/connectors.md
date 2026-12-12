@@ -1,6 +1,6 @@
 # 接入一个本地模拟社区
 
-[English](connectors.en.md) · [连接器契约](../spec/connector-contract.md) · [贡献指南](../CONTRIBUTING.md)
+[English](connectors.en.md) · [连接器契约](../spec/connector-contract.md) · [反馈与修改说明](../CONTRIBUTING.md)
 
 ## 1. 从运行中的模板开始
 
@@ -65,4 +65,4 @@ python -m uvicorn app:app --app-dir console --host 127.0.0.1 --port 8767
 
 顶部应出现四个平台。切换后检查草稿和观众偏好各自独立。注册表为空、重复 ID、清单缺失或 ID 不匹配都会阻止默认启动。CI 会运行已登记的全部试点，并另行生成一个临时示例。
 
-提交 PR 时附上平台 README、字段映射、公开参考与许可证、数据隔离方式和测试结果。说明如何复现一次成功和一次拒绝。协议仍使用 `0.2`，本次管理台与连接器实现版本为 `0.2.1`。
+提交 PR 时附上平台 README、字段映射、公开参考与许可证、数据隔离方式和测试结果。说明如何复现一次成功和一次拒绝。管理台沿用 `0.2` 协议。

@@ -4,7 +4,7 @@
 
 ## 启动
 
-在仓库根目录运行，使用 Python 3.11 或更新版本。
+需要 Python 3.11 或更新版本。以下命令用于 Windows PowerShell，其他系统见 [macOS / Linux 启动步骤](../README.md#30-秒上手)。请在仓库根目录运行。
 
 ~~~powershell
 py -3 -m venv .venv
@@ -64,4 +64,4 @@ $env:AIPC_CONNECTOR_CONFIG = 'D:\path\connector.json'
 .\.venv\Scripts\python.exe -m tests.conformance --manifest $env:AIPC_CONNECTOR_CONFIG
 ~~~
 
-设置变量后按启动指令再次启动管理台，即可独立体验该连接器。默认运行 `python -m tests.conformance` 会按[注册表](../pilots/registry.json)逐个验证试点，每个用例使用独立的临时数据库。[新平台接入指南](../docs/connectors.md)HTTP 合规测试会申请隔离命名空间并在结束后释放，不触碰正常演示数据。
+设置变量后按启动指令再次启动管理台，即可独立体验该连接器。默认运行 `python -m tests.conformance` 会按[注册表](../pilots/registry.json)逐个验证试点，每个用例使用独立的临时数据库。[新平台接入指南](../docs/connectors.md)。HTTP 合规测试会申请隔离命名空间并在结束后释放，不触碰正常演示数据。

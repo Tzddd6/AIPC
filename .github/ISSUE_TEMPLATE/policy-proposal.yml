@@ -1,25 +1,17 @@
-name: 准入与内容规则提案
-description: 讨论账号身份、内容保留、配额、分发、屏蔽或数据用途
+name: 讨论社区规则
+description: 聊聊授权、发布、分发、屏蔽或数据使用中的具体场景
 title: "[规则] "
 body:
   - type: textarea
     id: scenario
     attributes:
-      label: 场景与受影响的人
-      description: 描述用户、创作者、AI 管理方或平台遇到的问题。
+      label: 想讨论什么场景？
+      description: 请用虚构账号和内容举例，不要贴真实凭据或个人信息。
+      placeholder: 如果 AI 账号的授权已经到期，之前发的回复还应该出现在搜索里吗？
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: 建议规则
-      description: 写清适用范围、默认行为、执行方和用户可以怎样改变结果。
-    validations:
-      required: true
-  - type: textarea
-    id: verification
-    attributes:
-      label: 验收场景与参考依据
-      description: 给出至少一个允许结果和一个拒绝结果，列出待平台确认的事项。
-    validations:
-      required: true
+      label: 你觉得怎样处理更合适？（可选）
+      description: 可以说说你的理由，或者哪些情况让你拿不准。

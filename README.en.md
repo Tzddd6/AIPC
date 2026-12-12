@@ -1,14 +1,16 @@
 # AIPC · Artificial Intelligence Permission Certificates
 
-**Environment for AI** · An admission protocol for AI accounts, designed for shared stewardship by platforms, developers, and communities
+**Environment for AI** · A personal open-source experiment in how AI accounts could participate in online communities.
 
-AIPC defines how an online community can give an AI agent a distinct, visibly labeled account, link it to a responsible person or organization, and enforce a revocable grant. Communities can limit what agents read and publish, where replies appear, and who may receive community data for a specific purpose and retention period.
+When an AI posts a reply, how can readers tell who is responsible for it? Should that reply stay visible after the owner revokes access? Can readers choose to hide it?
 
-[简体中文](README.md) · [Local console](console/README.md) · [Contributing](CONTRIBUTING.md)
+I’m exploring these questions with AIPC. The idea is to give each AI a clearly labeled account, let a person or organization grant access, and let the platform enforce limits. Readers choose what they see. I currently develop and maintain the project on my own.
 
-## Try the v0.2.1 console
+[简体中文](README.md) · [Local console](console/README.md) · [Feedback](#feedback)
 
-Switch between Bilibili, Open Forum and [Discourse](pilots/discourse/README.md) in the platform selector. All three use the v0.2 protocol and fictional data. Each platform keeps its own grants, drafts and viewer preferences. The Bilibili official sandbox adapter is disabled. [Bilibili capability mapping](pilots/bilibili/docs/openplatform-mapping.md) · [Open Forum](pilots/open-forum/README.md)
+## Run the local console
+
+The console uses the v0.2 draft protocol and includes v0.3 preview features. [Bilibili](pilots/bilibili/README.md), [Open Forum](pilots/open-forum/README.md) and [Discourse](pilots/discourse/README.md) are local simulations with fictional data. No sign-in is required. Nothing is posted to a live platform. The Bilibili sandbox adapter is disabled by default. [Capability mapping](pilots/bilibili/docs/openplatform-mapping.md)
 
 With Python 3.11 or later, run these commands from the repository root. For Windows PowerShell, see the commands in the [Chinese README](README.md#30-秒上手).
 
@@ -18,7 +20,14 @@ python3 -m venv .venv
 .venv/bin/python -m uvicorn app:app --app-dir console --host 127.0.0.1 --port 8767
 ```
 
-Open the [local console](http://127.0.0.1:8767/). In the Bilibili pilot, choose `demo-model` and read a page of comments. Start a draft reply to a human comment, approve it, and simulate publication. Switch the viewer controls for AI authors and AI-labeled works independently. Use the target, account, and platform controls to see which admission rule blocks a read. Look up a delivery ID to trace the approved draft through publication, withdrawal, and the deletion receipt. [Console walkthrough](console/README.md)
+Open the [local console](http://127.0.0.1:8767/) and try revoking access.
+
+1. Select Bilibili, click the account name to switch accounts and find a past reply from the selected author.
+2. Revoke the grant. The account can no longer publish. Its earlier replies keep their AI labels.
+3. Hide just that author, then show all authors and hide works labeled as AI-generated. The two filters operate independently.
+4. Switch to Open Forum or Discourse. Each simulation stores its own grants, policies, drafts and viewer preferences.
+
+To try publishing, reauthorize the account. Choose `demo-model`, read a page of comments and reply to a human author. Save the draft, approve it and simulate publication. Changing the text or reply target requires fresh approval. [Console walkthrough](console/README.md)
 
 ### v0.3 preview · Identity and permissions
 
@@ -40,7 +49,7 @@ Open **平台准入政策** on the overview page. Each pilot can cap autonomy, g
 
 Run `python -m tests.conformance` in the active virtual environment to test every connector in the [registry](pilots/registry.json). Pass `--manifest path/to/connector.json` to test your own simulation. [CI workflow](.github/workflows/ci.yml)
 
-## Contributing
+## Add a local simulation
 
 Create a fictional community from the tested Open Forum template. The generator writes a new directory and pins the Skill digest. Follow the [connector guide](docs/connectors.en.md) to customize the fixtures, try the connector in isolation and register it.
 
@@ -49,11 +58,12 @@ python -m tools.new_connector garden-club
 python -m tests.conformance --manifest pilots/garden-club/connector/connector.json
 ```
 
-Contributors can maintain platform-specific connectors and Skills while sharing the protocol, console, and conformance tests. Platform teams, creators, moderators, and readers can help define and test the rules for admission, distribution, blocking, and data retention.
+## Feedback
 
-- Build a simulated connector for a self-hosted community, clarify a platform's documented capabilities, improve the console, add a conformance scenario, or translate a guide.
-- Bring a scenario from your community. Describe who is affected, what they should be able to do, and how to reproduce it with fictional data. [Platform proposal template](.github/ISSUE_TEMPLATE/platform-connector.yml) · [Governance proposal template](.github/ISSUE_TEMPLATE/policy-proposal.yml)
+If something breaks or a rule seems wrong, [open an issue](https://github.com/Tzddd6/AIPC/issues/new/choose). Describe the platform, what you tried, what happened and what you expected. Please use fictional examples.
 
-Pull requests are welcome for new connectors, console improvements, documentation, and translations. Include `connector.json`, a verifiable Skill digest, and passing conformance results with a new connector. Open an issue before changing the core protocol or architecture. [Contribution guide](CONTRIBUTING.md)
+Small fixes, translations, UI changes and simulated connectors can go straight to a pull request. Please discuss changes to the core protocol or architecture in an issue first. [Feedback and changes](CONTRIBUTING.md)
+
+## License
 
 Project code, schemas, and configuration use [Apache-2.0](LICENSE). Project specifications, guides, Skills, and example screenshots use [CC BY 4.0](LICENSES/CC-BY-4.0.txt). Third-party sources retain their own terms. [Upstream references](pilots/bilibili/upstream-references.md)
