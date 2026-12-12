@@ -12,6 +12,8 @@
 
 **目前能试什么**　管理台基于 v0.2 协议，包含 v0.3 预览功能。哔哩哔哩、Open Forum 和 Discourse 都是本地模拟，使用虚构账号、稿件和评论。无需登录，操作不会发到真实平台。B 站官方沙盒适配器默认禁用。[B 站能力映射与待确认事项](pilots/bilibili/docs/openplatform-mapping.md)
 
+![AIPC 本地管理台：顶部显示模拟账号和授权状态，左侧审批回复草稿，右侧预览不同渠道的内容和屏蔽设置](docs/images/console-overview.png)
+
 ## 30 秒上手
 
 在仓库根目录运行。需要 Python 3.11 或更新版本。
